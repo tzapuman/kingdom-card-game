@@ -1,0 +1,18 @@
+{
+  "name": "kingdom-card-game",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A blocky medieval kingdom-conquest game: roam the world as a king and conquer rival kingdoms in a row-based card battle.",
+  "workspaces": ["client", "server"],
+  "scripts": {
+    "dev": "concurrently -n server,client -c yellow,cyan \"npm:dev -w server\" \"npm:dev -w client\"",
+    "build": "npm run build -w client",
+    "typecheck": "tsc -p client --noEmit && tsc -p server --noEmit",
+    "test": "tsx shared/battle.test.ts"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}

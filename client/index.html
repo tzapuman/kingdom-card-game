@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Kingdom Card Game</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div id="game"></div>
+
+  <section id="title">
+    <form>
+      <h1>Kingdom Card Game</h1>
+      <p>Ride out as a king, challenge rival rulers at their gates, and win their crowns in battle.</p>
+      <label for="name">Your royal name</label>
+      <input id="name" maxlength="24" placeholder="King Aurelian" autocomplete="off">
+      <label>Banner colour</label>
+      <div id="swatches"></div>
+      <button type="submit">Enter the realm</button>
+    </form>
+  </section>
+
+  <div id="hud" hidden>
+    <section id="realm"></section>
+    <canvas id="minimap" width="160" height="160"></canvas>
+    <div id="netinfo"><span id="status">Connecting…</span><span id="online"></span></div>
+    <div id="prompt" hidden></div>
+    <div id="chatbox">
+      <ol id="chatlog"></ol>
+      <form id="chat"><input id="chatin" maxlength="200" placeholder="Press Enter to talk" autocomplete="off"></form>
+    </div>
+    <div id="help">WASD move · Shift run · Space jump · drag to look · scroll to zoom · E challenge</div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,110 @@
+:root {
+  --ink: #fff3d0;
+  --mute: #d6c49a;
+  --panel: rgba(28, 20, 12, 0.82);
+  --edge: #6a4a26;
+  --gold: #f0c24a;
+  --red: #b03a2e;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #1a1208; color: var(--ink); font: 16px/1.4 'Pixelify Sans', system-ui, sans-serif; }
+#game, #game canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+[hidden] { display: none !important; }
+button { font: inherit; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+
+.panel, #realm, #prompt, #chatbox, #netinfo, #help, #battle-ui .bar, #battle-ui .log, #battle-ui .detail, #battle-ui .banner, #title form {
+  background: var(--panel);
+  border: 3px solid var(--edge);
+  box-shadow: inset 0 0 0 2px #2a1c0e, 0 6px 0 #0006;
+}
+
+/* ---------- title ---------- */
+#title { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px;
+  background:
+    linear-gradient(#0000 60%, #3f7a2a 60%, #3f7a2a 64%, #7a5434 64%),
+    linear-gradient(#5a9ad8, #b8dcff 60%);
+}
+#title form { width: min(440px, 100%); padding: 28px; display: grid; gap: 10px; }
+#title h1 { margin: 0; font-size: clamp(32px, 7vw, 46px); line-height: 1.05; color: var(--gold); text-shadow: 3px 3px 0 #000; }
+#title p { margin: 0 0 8px; color: var(--mute); }
+#title label { font-weight: 600; margin-top: 6px; }
+#title input { font: inherit; font-size: 18px; padding: 10px 12px; min-height: 44px; background: #120c06; color: var(--ink); border: 2px solid var(--edge); }
+#swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.sw { width: 40px; height: 40px; border: 3px solid #120c06; }
+.sw.on { outline: 3px solid var(--gold); outline-offset: 2px; }
+#title button[type=submit], #prompt button, #battle-ui button {
+  min-height: 44px; padding: 0 18px; background: var(--red); color: var(--ink); border: 3px solid #5a1a14; box-shadow: inset 0 -4px 0 #0004; font-weight: 700;
+}
+#title button[type=submit] { margin-top: 12px; font-size: 20px; }
+
+/* ---------- overworld HUD ---------- */
+#hud > * { position: fixed; }
+#realm { top: 12px; left: 12px; padding: 10px 14px; width: 250px; }
+#realm h2 { margin: 0 0 6px; font-size: 18px; color: var(--gold); display: flex; justify-content: space-between; align-items: baseline; }
+#realm small { color: var(--mute); font-size: 13px; }
+#realm ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+#realm li { display: grid; grid-template-columns: 14px 1fr auto; gap: 8px; align-items: center; font-size: 15px; }
+#realm li i { width: 14px; height: 14px; border: 2px solid #000; }
+#realm em { color: var(--mute); font-style: normal; font-size: 13px; }
+#minimap { top: 12px; right: 12px; width: 160px; height: 160px; image-rendering: pixelated; border: 3px solid var(--edge); }
+#netinfo { top: 184px; right: 12px; padding: 4px 10px; font-size: 13px; display: grid; text-align: right; width: 160px; }
+#status { color: #ff9a8a; } #status.on { color: #9aff9a; }
+#prompt { left: 50%; bottom: 90px; transform: translateX(-50%); padding: 12px 18px; display: grid; gap: 4px; text-align: center; width: min(420px, calc(100% - 24px)); }
+#prompt b { font-size: 24px; color: var(--gold); }
+#prompt .motto { color: var(--mute); font-size: 14px; }
+#prompt .diff { font-size: 14px; letter-spacing: 2px; color: #ffb08a; }
+#prompt button { justify-self: center; margin-top: 6px; }
+#chatbox { left: 12px; bottom: 12px; width: min(360px, calc(100% - 24px)); padding: 8px; }
+#chatlog { list-style: none; margin: 0 0 6px; padding: 0; max-height: 120px; overflow-y: auto; font-size: 14px; }
+#chatlog b { color: var(--gold); }
+#chatin { width: 100%; font: inherit; font-size: 16px; padding: 6px 8px; background: #120c06; color: var(--ink); border: 2px solid var(--edge); }
+#help { right: 12px; bottom: 12px; padding: 6px 10px; font-size: 13px; color: var(--mute); max-width: 260px; }
+@media (max-width: 700px) { #realm { width: 200px; font-size: 13px; } #help, #netinfo { display: none; } #minimap { width: 110px; height: 110px; } }
+
+/* ---------- battle HUD ---------- */
+#battle-ui { position: fixed; inset: 0; pointer-events: none; }
+#battle-ui > * { pointer-events: auto; position: absolute; }
+#battle-ui .bar { left: 12px; display: grid; grid-template-columns: auto auto auto; gap: 2px 12px; align-items: center; padding: 8px 14px; width: min(300px, calc(100% - 24px)); }
+#battle-ui .bar .meta { grid-column: 1 / -1; grid-row: 2; }
+#battle-ui .bar.foe { top: 12px; }
+#battle-ui .bar.me { bottom: 186px; }
+#battle-ui .bar.me button { grid-row: 3; min-height: 40px; padding: 0 10px; margin-top: 6px; }
+#battle-ui .bar.me .pass { grid-column: 1 / 3; }
+#battle-ui .who { font-weight: 700; color: var(--gold); font-size: 18px; }
+#battle-ui .lives i { display: inline-block; width: 14px; height: 14px; margin-right: 4px; background: #3a2a1a; border: 2px solid #000; transform: rotate(45deg); }
+#battle-ui .lives i.on { background: #e83a3a; box-shadow: inset 2px 2px 0 #ff9a9a; }
+#battle-ui .meta { color: var(--mute); font-size: 13px; }
+#battle-ui .total { font-size: 28px; font-weight: 700; min-width: 2ch; text-align: right; }
+#battle-ui .flee { background: #4a3a2a; border-color: #2a1c0e; }
+#battle-ui button:disabled { opacity: 0.45; cursor: default; }
+#battle-ui .turn { top: 16px; right: 12px; padding: 6px 12px; background: var(--panel); border: 3px solid var(--edge); font-weight: 600; }
+#battle-ui .turn.mine { color: #9aff9a; border-color: #3a7a2a; }
+#battle-ui .turn:empty { display: none; }
+#battle-ui .log { right: 12px; top: 60px; width: 250px; max-height: 40vh; padding: 8px 12px; display: flex; flex-direction: column; }
+#battle-ui .log h3 { margin: 0 0 4px; font-size: 15px; color: var(--gold); }
+#battle-ui .log ol { margin: 0; padding: 0; list-style: none; overflow-y: auto; font-size: 13px; color: var(--mute); }
+#battle-ui .hand { left: 0; right: 0; bottom: 8px; display: flex; gap: 8px; justify-content: center; padding: 0 12px; overflow-x: auto; }
+#battle-ui .card { position: relative; flex: none; width: 108px; height: 168px; padding: 6px; display: grid; grid-template-rows: 1fr auto auto; gap: 2px; text-align: center;
+  background: linear-gradient(#f4e6c0, #d8c08a); color: #2a1c0e; border: 3px solid #6a4a26; box-shadow: inset 0 0 0 2px #fff6dc, 0 4px 0 #0008; transition: transform .12s; }
+#battle-ui .card.special { background: linear-gradient(#e4dcf4, #b8a8d8); }
+#battle-ui .card img { width: 100%; height: 96px; object-fit: contain; image-rendering: pixelated; background: #0002; }
+#battle-ui .card .nm { font-weight: 700; font-size: 13px; line-height: 1.1; }
+#battle-ui .card .tg { font-size: 11px; color: #5a4a2a; }
+#battle-ui .card .str { position: absolute; top: -8px; left: -8px; width: 32px; height: 32px; display: grid; place-items: center; background: #2a1c0e; color: var(--ink); border: 3px solid var(--gold); font-size: 17px; }
+#battle-ui .card .str.hero { background: var(--gold); color: #2a1c0e; border-color: #2a1c0e; }
+#battle-ui .card:not(:disabled):hover { transform: translateY(-8px); }
+#battle-ui .card.sel { transform: translateY(-16px); outline: 4px solid var(--gold); }
+#battle-ui .card:disabled { filter: saturate(.4) brightness(.8); cursor: default; }
+#battle-ui .detail { right: 12px; bottom: 186px; width: min(320px, calc(100% - 24px)); padding: 10px; display: grid; grid-template-columns: 72px 1fr; gap: 10px; }
+#battle-ui .detail img { width: 72px; image-rendering: pixelated; }
+#battle-ui .detail h3 { margin: 0; color: var(--gold); }
+#battle-ui .detail p { margin: 4px 0; font-size: 14px; }
+#battle-ui .detail .hint { color: var(--mute); font-size: 13px; }
+#battle-ui .detail .row { display: flex; gap: 8px; }
+#battle-ui .banner { left: 50%; top: 36%; transform: translate(-50%, -50%); padding: 18px 28px; text-align: center; min-width: min(420px, calc(100% - 24px)); }
+#battle-ui .banner h2 { margin: 0 0 6px; font-size: clamp(30px, 6vw, 46px); color: var(--gold); text-shadow: 3px 3px 0 #000; }
+#battle-ui .banner p { margin: 0; font-size: 18px; }
+#battle-ui .banner .back { margin-top: 14px; }
+@media (max-width: 900px) { #battle-ui .log { display: none; } #battle-ui .card { width: 86px; height: 140px; } #battle-ui .card img { height: 72px; } #battle-ui .bar.me, #battle-ui .detail { bottom: 156px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
