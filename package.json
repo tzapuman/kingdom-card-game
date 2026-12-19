@@ -8,7 +8,7 @@
     "dev": "concurrently -n server,client -c yellow,cyan \"npm:dev -w server\" \"npm:dev -w client\"",
     "build": "npm run build -w client",
     "typecheck": "tsc -p client --noEmit && tsc -p server --noEmit",
-    "test": "tsx shared/battle.test.ts"
+    "test": "tsx shared/hexBattle.test.ts"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",

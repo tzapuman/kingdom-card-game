@@ -37,7 +37,7 @@ wss.on('connection', (ws) => {
     switch (m.t) {
       case 'join': {
         const name = String(m.name || 'Nameless King').slice(0, 24);
-        const p: PlayerState = { id: `p${nextId++}`, name, color: Number(m.color) || 0xd4a017, x: 80, y: 7, z: 86, ry: 0, moving: false };
+        const p: PlayerState = { id: `p${nextId++}`, name, color: Number(m.color) || 0xd4a017, x: 80, y: 7, z: 94, ry: 0, moving: false, level: Number(m.level) || 1 };
         players.set(ws, p);
         send(ws, { t: 'welcome', id: p.id, owners, ownerNames: ownerNames() });
         broadcast({ t: 'chat', from: 'Herald', text: `${name} has entered the realm.` });
@@ -47,6 +47,9 @@ wss.on('connection', (ws) => {
       case 'move':
         if (!me) return;
         Object.assign(me, { x: +m.x || 0, y: +m.y || 0, z: +m.z || 0, ry: +m.ry || 0, moving: !!m.moving });
+        break;
+      case 'level':
+        if (me) me.level = Number(m.level) || 1;
         break;
       case 'conquer': {
         if (!me || !KINGDOMS.some((k) => k.id === m.kingdom)) return;

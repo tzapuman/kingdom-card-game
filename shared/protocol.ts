@@ -9,10 +9,12 @@ export interface PlayerState {
   z: number;
   ry: number;     // facing
   moving: boolean;
+  level?: number;
 }
 
 export type ClientMsg =
-  | { t: 'join'; name: string; color: number }
+  | { t: 'join'; name: string; color: number; level: number }
+  | { t: 'level'; level: number }
   | { t: 'move'; x: number; y: number; z: number; ry: number; moving: boolean }
   | { t: 'conquer'; kingdom: string }
   | { t: 'chat'; text: string };

@@ -8,10 +8,10 @@ export class Net {
   online = false;
   constructor(private onMsg: (m: ServerMsg) => void, private onStatus: (online: boolean) => void) {}
 
-  connect(name: string, color: number) {
+  connect(name: string, color: number, level = 1) {
     const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
     try { this.ws = new WebSocket(url); } catch { this.onStatus(false); return; }
-    this.ws.onopen = () => { this.online = true; this.onStatus(true); this.send({ t: 'join', name, color }); };
+    this.ws.onopen = () => { this.online = true; this.onStatus(true); this.send({ t: 'join', name, color, level }); };
     this.ws.onmessage = (e) => {
       const m = JSON.parse(e.data) as ServerMsg;
       if (m.t === 'welcome') this.id = m.id;
@@ -21,7 +21,7 @@ export class Net {
       const was = this.online;
       this.online = false;
       this.onStatus(false);
-      if (was) setTimeout(() => this.connect(name, color), 3000);
+      if (was) setTimeout(() => this.connect(name, color, level), 3000);
     };
     this.ws.onerror = () => this.onStatus(false);
   }

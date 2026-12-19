@@ -5,34 +5,42 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Kingdom Card Game</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet">
 </head>
 <body>
   <div id="game"></div>
 
   <section id="title">
     <form>
+      <p class="kicker">The Crusade of the Dawn</p>
       <h1>Kingdom Card Game</h1>
-      <p>Ride out as a king, challenge rival rulers at their gates, and win their crowns in battle.</p>
+      <p>The Warden-King is dead and the Hollow Choir sits on his throne. Raise your banner, gather an army, and take back the five kingdoms of Aurelion.</p>
       <label for="name">Your royal name</label>
       <input id="name" maxlength="24" placeholder="King Aurelian" autocomplete="off">
       <label>Banner colour</label>
       <div id="swatches"></div>
-      <button type="submit">Enter the realm</button>
+      <button type="submit">Raise the banner</button>
     </form>
   </section>
 
   <div id="hud" hidden>
+    <section id="hero"></section>
     <section id="realm"></section>
-    <canvas id="minimap" width="160" height="160"></canvas>
+    <canvas id="minimap" width="180" height="180"></canvas>
     <div id="netinfo"><span id="status">Connecting…</span><span id="online"></span></div>
+    <nav id="bar">
+      <button id="btn-bag" title="Backpack (B)"><b>B</b>Backpack</button>
+      <button id="btn-army" title="Army (R)"><b>R</b>Army</button>
+      <button id="btn-lore" title="Chronicle (C)"><b>C</b>Chronicle</button>
+    </nav>
     <div id="prompt" hidden></div>
     <div id="chatbox">
       <ol id="chatlog"></ol>
       <form id="chat"><input id="chatin" maxlength="200" placeholder="Press Enter to talk" autocomplete="off"></form>
     </div>
-    <div id="help">WASD move · Shift run · Space jump · drag to look · scroll to zoom · E challenge</div>
+    <div id="help">WASD move · Shift gallop · drag to look · scroll to zoom · E attack · B backpack · R army · C chronicle</div>
   </div>
+  <div id="toasts"></div>
 
   <script type="module" src="/src/main.ts"></script>
 </body>

@@ -1,186 +1,237 @@
-// The overworld: terrain, castles, your king, other players, and challenge prompts.
+// The overworld: terrain, castles, roaming bands, treasure, landmarks, your king and his army.
 import * as THREE from 'three';
-import { KINGDOMS, HOME, WORLD_SIZE, WATER_LEVEL, biomeAt, type KingdomDef } from '../../../shared/world';
+import {
+  KINGDOMS, BANDS, LANDMARKS, TREASURES, HOME, WORLD_SIZE, WATER_LEVEL, heightAt, biomeAt, kingdomLevel, bandLevel, regionId,
+  type KingdomDef, type BandDef, type Landmark, type Treasure,
+} from '../../../shared/world';
+import { UNITS, powerLevel, type Stack } from '../../../shared/units';
 import type { PlayerState } from '../../../shared/protocol';
-import { VoxelWorld, waterMesh } from './voxels';
-import { makeKing, type Figure } from '../figures';
-import { makeLabel } from '../label';
+import { terrainMesh, waterMesh, forest, roadDist } from './terrain';
+import { buildCastle, buildLandmark, buildTreasure, campfire, type Collider } from './structures';
+import { makeKing, makeUnit, type Figure } from '../figures';
+import { makeLabel, setLabel } from '../label';
+import type { Progress } from '../state';
 
-interface Castle { def: KingdomDef | null; gate: THREE.Vector3; flags: THREE.Mesh[]; ruler?: Figure; rulerLabel?: THREE.Sprite }
+export type Target =
+  | { kind: 'home' }
+  | { kind: 'kingdom'; def: KingdomDef }
+  | { kind: 'band'; def: BandDef };
 
 export interface WorldCallbacks {
-  onNear(k: KingdomDef | null, mine: boolean, owner: string | null): void;
-  onChallenge(k: KingdomDef): void;
+  onNear(t: Target | null): void;
+  onTreasure(t: Treasure): void;
+  onLandmark(l: Landmark): void;
+  onRegion(id: string): void;
+  onEncounter(t: Target): void;
   onMove(p: { x: number; y: number; z: number; ry: number; moving: boolean }): void;
 }
 
-const BANNER_GOLD = 0xd4a017;
+/** WoW-style difficulty colours for level labels. */
+export function levelColor(enemy: number, mine: number): string {
+  const d = enemy - mine;
+  return d <= -5 ? '#a8a8a8' : d <= -2 ? '#5ad85a' : d <= 1 ? '#ffe04a' : d <= 4 ? '#ff9a3a' : '#ff4a4a';
+}
+
+interface CastleView { def: KingdomDef | null; gate: THREE.Vector3; roofs: THREE.Mesh[]; flags: THREE.Mesh[]; ruler?: Figure; label: THREE.Sprite }
+interface BandView { def: BandDef; group: THREE.Group; figs: Figure[]; label: THREE.Sprite; home: THREE.Vector3 }
+interface Follower { fig: Figure; label: THREE.Sprite; unit: string; last: THREE.Vector3 }
 
 export class WorldScene {
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
-  vox = new VoxelWorld();
+  camera = new THREE.PerspectiveCamera(55, 1, 0.1, 500);
   player: Figure;
-  pos = new THREE.Vector3(HOME.x + 0.5, 7, HOME.z + 12);
-  vy = 0;
-  grounded = false;
+  pos: THREE.Vector3;
   facing = Math.PI;
   camYaw = 0;
-  camPitch = 0.45;
-  camDist = 9;
+  camPitch = 0.5;
+  camDist = 12;
   keys = new Set<string>();
-  castles: Castle[] = [];
-  others = new Map<string, { fig: Figure; label: THREE.Sprite; target: THREE.Vector3; ry: number; moving: boolean }>();
-  owners: Record<string, string> = {};
-  myName = '';
-  myColor = BANNER_GOLD;
-  near: Castle | null = null;
   active = true;
-  private sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
-  private clouds = new THREE.Group();
+  owners: Record<string, string> = {};
+  near: Target | null = null;
+
+  private colliders: Collider[] = [];
+  private castles: CastleView[] = [];
+  private bands = new Map<string, BandView>();
+  private treasures = new Map<string, { def: Treasure; group: THREE.Group }>();
+  private landmarks: { def: Landmark; label: THREE.Sprite }[] = [];
+  private followers: Follower[] = [];
+  private trail: THREE.Vector3[] = [];
+  private others = new Map<string, { fig: Figure; label: THREE.Sprite; target: THREE.Vector3; ry: number; moving: boolean }>();
+  private sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
+  private water: THREE.Mesh;
   private t = 0;
   private moveTimer = 0;
+  private regionTimer = 0;
   private minimapBase: HTMLCanvasElement;
+  private myLevel = 1;
 
-  constructor(private cb: WorldCallbacks, name: string, color: number) {
-    this.myName = name;
-    this.myColor = color;
+  constructor(private cb: WorldCallbacks, private prog: Progress) {
     const s = this.scene;
-    s.background = new THREE.Color(0x9fd0ff);
-    s.fog = new THREE.Fog(0x9fd0ff, 60, 170);
-    s.add(new THREE.HemisphereLight(0xcfe8ff, 0x5a4a30, 1.1));
+    s.background = new THREE.Color(0x9cc8f0);
+    s.fog = new THREE.Fog(0xb8d8f0, 70, 210);
+    s.add(new THREE.HemisphereLight(0xd8ecff, 0x6a5a3a, 1.25));
     this.sun.position.set(40, 80, 20);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(this.sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, near: 1, far: 200 });
-    this.sun.shadow.bias = -0.0008;
+    Object.assign(this.sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 220 });
+    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.04;
     s.add(this.sun, this.sun.target);
 
-    // Roads from home to every kingdom, then castles, then trees around them.
-    for (const k of KINGDOMS) this.vox.addPath(HOME.x, HOME.z + 9, k.x, k.z + 9);
-    this.castles.push(this.buildCastle(HOME.x, HOME.z, null));
-    for (const k of KINGDOMS) this.castles.push(this.buildCastle(k.x, k.z, k));
-    this.vox.populateTrees();
-    s.add(this.vox.mesh(), waterMesh());
+    s.add(terrainMesh());
+    this.water = waterMesh();
+    s.add(this.water, forest());
+    this.makeSky();
 
-    this.makeClouds();
-    s.add(this.clouds);
+    // castles
+    const home = buildCastle(HOME.x, HOME.z, 0xb8b0a0, true);
+    s.add(home.group);
+    this.colliders.push(...home.colliders);
+    const homeLabel = makeLabel('Dawnhold \u00b7 your seat', { height: 0.5, color: '#ffe08a' });
+    homeLabel.position.copy(home.gate).add(new THREE.Vector3(0, 3.2, -1));
+    s.add(homeLabel);
+    this.castles.push({ def: null, gate: home.gate, roofs: home.roofs, flags: home.flags, label: homeLabel });
+    for (const k of KINGDOMS) {
+      const c = buildCastle(k.x, k.z, k.id === 'highcrown' ? 0x6a6470 : k.id === 'greywater' ? 0x8a9a9a : 0xa39d92, k.id === 'highcrown');
+      s.add(c.group);
+      this.colliders.push(...c.colliders);
+      const ruler = makeKing(k.color, 0x3a3a3a);
+      ruler.root.position.copy(c.gate).add(new THREE.Vector3(0, 0, -0.8));
+      const label = makeLabel(`${k.name}`, { height: 0.5 });
+      label.position.copy(c.gate).add(new THREE.Vector3(0, 3, -0.8));
+      s.add(ruler.root, label);
+      this.castles.push({ def: k, gate: c.gate, roofs: c.roofs, flags: c.flags, ruler, label });
+    }
 
-    this.player = makeKing(color);
+    for (const l of LANDMARKS) {
+      const b = buildLandmark(l.kind, l.x, l.z);
+      s.add(b.group);
+      this.colliders.push(...b.colliders);
+      const label = makeLabel(prog.landmarks.includes(l.id) ? l.name : '?', { height: 0.45, color: '#d8c8ff' });
+      label.position.set(l.x, heightAt(l.x, l.z) + 4.6, l.z);
+      s.add(label);
+      this.landmarks.push({ def: l, label });
+    }
+
+    for (const t of TREASURES) {
+      if (prog.looted.includes(t.id)) continue;
+      const g = buildTreasure(t.kind, t.x, t.z);
+      s.add(g);
+      this.treasures.set(t.id, { def: t, group: g });
+    }
+
+    for (const b of BANDS) if (!prog.bands.includes(b.id)) this.spawnBand(b);
+
+    this.player = makeKing(prog.color);
+    const start = prog.pos ?? { x: HOME.x, z: HOME.z + 14 };
+    this.pos = new THREE.Vector3(start.x, heightAt(start.x, start.z), start.z);
+    this.player.root.position.copy(this.pos);
     s.add(this.player.root);
-    this.pos.y = this.vox.groundBelow(this.pos.x, this.pos.z, 40);
-
+    this.setArmy(prog.army);
     this.minimapBase = this.drawMinimapBase();
-    this.refreshFlags();
   }
 
-  // ---------- construction ----------
+  // ---------- setup helpers ----------
 
-  private buildCastle(cx: number, cz: number, def: KingdomDef | null): Castle {
-    const v = this.vox;
-    const b = v.height(cx, cz) + 1;
-    const R = 7;
-    for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) {
-      const ring = Math.abs(dx) === R || Math.abs(dz) === R;
-      const x = cx + dx, z = cz + dz;
-      if (Math.abs(dx) < R && Math.abs(dz) < R) v.paths.add(x | (z << 9)); // courtyard
-      if (!ring) continue;
-      for (let y = b; y < b + 4; y++) v.set(x, y, z, 'brick');
-      if ((dx + dz) % 2 === 0) v.set(x, b + 4, z, 'brick');
-    }
-    // gate in the south wall
-    for (let dx = -1; dx <= 1; dx++) for (let y = b; y < b + 3; y++) v.set(cx + dx, y, cz + R, null);
-    for (let dx = -2; dx <= 2; dx++) v.set(cx + dx, b + 3, cz + R, 'cobble');
-    // corner towers
-    const flags: THREE.Mesh[] = [];
-    for (const [tx, tz] of [[-R, -R], [R, -R], [-R, R], [R, R]]) {
-      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-        for (let y = b; y < b + 7; y++) v.set(cx + tx + dx, y, cz + tz + dz, 'cobble');
-        if ((dx + dz) % 2 === 0 && !(dx === 0 && dz === 0)) v.set(cx + tx + dx, b + 7, cz + tz + dz, 'cobble');
-      }
-      flags.push(this.flagPole(cx + tx + 0.5, b + 7, cz + tz + 0.5));
-    }
-    // keep with a door and a tiled roof
-    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) for (let y = b; y < b + 8; y++) v.set(cx + dx, y, cz + dz, 'brick');
-    v.set(cx, b, cz + 2, 'gate'); v.set(cx, b + 1, cz + 2, 'gate');
-    for (const y of [b + 4, b + 5]) { v.set(cx - 1, y, cz + 2, 'plank'); v.set(cx + 1, y, cz + 2, 'plank'); v.set(cx + 2, y, cz, 'plank'); v.set(cx - 2, y, cz, 'plank'); }
-    for (let l = 0; l < 3; l++) {
-      const r = 3 - l;
-      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) if (Math.max(Math.abs(dx), Math.abs(dz)) === r || l === 2) v.set(cx + dx, b + 8 + l, cz + dz, 'roof');
-    }
-    v.set(cx, b + 11, cz, 'gold');
-    flags.push(this.flagPole(cx + 0.5, b + 12, cz + 0.5, 1.4));
-
-    const gate = new THREE.Vector3(cx + 0.5, b, cz + R + 3);
-    const castle: Castle = { def, gate, flags };
-    if (def) {
-      const ruler = makeKing(def.color, 0x3a3a3a);
-      ruler.root.position.set(cx + 0.5, b, cz + R + 2.2);
-      this.scene.add(ruler.root);
-      const label = makeLabel(`${def.ruler} · ${def.name}`, { height: 0.42 });
-      label.position.set(cx + 0.5, b + 2.6, cz + R + 2.2);
-      this.scene.add(label);
-      castle.ruler = ruler;
-      castle.rulerLabel = label;
-    } else {
-      const label = makeLabel('Your castle', { height: 0.42, color: '#ffe08a' });
-      label.position.set(cx + 0.5, b + 3.2, cz + R + 1);
-      this.scene.add(label);
-    }
-    return castle;
-  }
-
-  private flagPole(x: number, y: number, z: number, scale = 1): THREE.Mesh {
-    const pole = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.4 * scale, 0.1), new THREE.MeshLambertMaterial({ color: 0x5a3a20 }));
-    pole.position.set(x, y + 1.2 * scale, z);
-    const flag = new THREE.Mesh(new THREE.BoxGeometry(1.1 * scale, 0.7 * scale, 0.05), new THREE.MeshLambertMaterial({ color: 0xffffff }));
-    flag.position.set(0.58 * scale, 0.8 * scale, 0);
-    flag.castShadow = true;
-    pole.add(flag);
-    this.scene.add(pole);
-    return flag;
-  }
-
-  private makeClouds() {
-    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
-    for (let i = 0; i < 26; i++) {
+  private makeSky() {
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.92 });
+    for (let i = 0; i < 30; i++) {
       const c = new THREE.Group();
-      const n = 2 + Math.floor(Math.random() * 4);
-      for (let j = 0; j < n; j++) {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(4 + Math.random() * 8, 1.5, 3 + Math.random() * 6), mat);
-        m.position.set(j * 4 - n * 2, 0, (Math.random() - 0.5) * 4);
-        c.add(m);
+      for (let j = 0; j < 5; j++) {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(2 + Math.random() * 2.5, 10, 8), cloudMat);
+        b.scale.y = 0.55;
+        b.position.set(j * 2.6 - 5, Math.random() * 0.8, (Math.random() - 0.5) * 3);
+        c.add(b);
       }
-      c.position.set(Math.random() * WORLD_SIZE * 1.4 - 20, 34 + Math.random() * 8, Math.random() * WORLD_SIZE * 1.4 - 20);
-      this.clouds.add(c);
+      c.position.set(Math.random() * WORLD_SIZE * 1.6 - 40, 42 + Math.random() * 10, Math.random() * WORLD_SIZE * 1.6 - 40);
+      c.userData.cloud = true;
+      this.scene.add(c);
     }
   }
 
-  // ---------- ownership ----------
+  private spawnBand(b: BandDef) {
+    const g = new THREE.Group();
+    const y = heightAt(b.x, b.z);
+    g.position.set(b.x, y, b.z);
+    const fire = campfire();
+    g.add(fire);
+    const figs: Figure[] = [];
+    const units = b.army.map((s) => s.unit);
+    for (let i = 0; i < 3; i++) {
+      const f = makeUnit(UNITS[units[i % units.length]].look);
+      const a = (i / 3) * Math.PI * 2;
+      f.root.position.set(Math.cos(a) * 1.8, 0, Math.sin(a) * 1.8);
+      f.root.rotation.y = -a - Math.PI / 2;
+      g.add(f.root);
+      figs.push(f);
+    }
+    const label = makeLabel(`${b.name}`, { height: 0.48 });
+    label.position.set(b.x, y + 3.4, b.z);
+    this.scene.add(g, label);
+    this.bands.set(b.id, { def: b, group: g, figs, label, home: g.position.clone() });
+  }
+
+  removeBand(id: string) {
+    const v = this.bands.get(id);
+    if (!v) return;
+    this.scene.remove(v.group, v.label);
+    this.bands.delete(id);
+    this.resetNear();
+  }
+
+  /** Forget what we're standing next to, so the prompt refreshes. */
+  resetNear() { this.near = null; this.cb.onNear(null); }
+
+  removeTreasure(id: string) {
+    const v = this.treasures.get(id);
+    if (v) { this.scene.remove(v.group); this.treasures.delete(id); }
+  }
+
+  discoverLandmark(id: string) {
+    const l = this.landmarks.find((x) => x.def.id === id);
+    if (l) setLabel(l.label, l.def.name, { color: '#d8c8ff' });
+  }
+
+  /** Rebuild the soldiers that march behind the king. */
+  setArmy(army: Stack[]) {
+    for (const f of this.followers) this.scene.remove(f.fig.root, f.label);
+    this.followers = army.map((s, i) => {
+      const fig = makeUnit(UNITS[s.unit].look);
+      fig.root.scale.multiplyScalar(0.85);
+      const label = makeLabel(`${s.count}`, { height: 0.32, size: 26 });
+      const p = this.pos.clone().add(new THREE.Vector3(0, 0, 1.8 * (i + 1)));
+      p.y = heightAt(p.x, p.z);
+      fig.root.position.copy(p);
+      this.scene.add(fig.root, label);
+      return { fig, label, unit: s.unit, last: p.clone() };
+    });
+    this.myLevel = powerLevel(army);
+    this.refreshLevels();
+  }
+
+  /** Enemy labels show their level, coloured by how they compare with your army. */
+  refreshLevels() {
+    const my = this.myLevel;
+    for (const b of this.bands.values()) { const l = bandLevel(b.def); setLabel(b.label, `${b.def.name} \u00b7 Lv ${l}`, { color: levelColor(l, my) }); }
+    for (const c of this.castles) if (c.def) {
+      const owner = this.owners[c.def.id];
+      if (owner) setLabel(c.label, `${c.def.name} \u00b7 ${owner === this.prog.name ? 'yours' : owner}`, { color: owner === this.prog.name ? '#ffe08a' : '#d8d0c0' });
+      else { const l = kingdomLevel(c.def); setLabel(c.label, `${c.def.name} \u00b7 ${c.def.ruler} \u00b7 Lv ${l}`, { color: levelColor(l, my) }); }
+    }
+  }
 
   setOwners(owners: Record<string, string>) {
     this.owners = owners;
-    this.refreshFlags();
-    this.near = null; // re-announce the castle we're standing at, since its owner may have changed
-  }
-
-  private flagColor(c: Castle): number {
-    if (!c.def) return this.myColor;
-    const o = this.owners[c.def.id];
-    if (!o) return c.def.color;
-    return o === this.myName ? this.myColor : BANNER_GOLD;
-  }
-
-  private refreshFlags() {
     for (const c of this.castles) {
-      const col = this.flagColor(c);
-      for (const f of c.flags) (f.material as THREE.MeshLambertMaterial).color.setHex(col);
-      if (c.def && c.ruler) {
-        const conquered = !!this.owners[c.def.id];
-        c.ruler.root.visible = !conquered;
-        if (c.rulerLabel) c.rulerLabel.visible = !conquered;
-      }
+      const o = c.def ? owners[c.def.id] : this.prog.name;
+      const col = !c.def || o === this.prog.name ? this.prog.color : o ? 0xd4a017 : c.def.color;
+      for (const r of c.roofs) (r.material as THREE.MeshStandardMaterial).color.setHex(col);
+      for (const f of c.flags) (f.material as THREE.MeshStandardMaterial).color.setHex(col);
+      if (c.ruler) c.ruler.root.visible = !o;
     }
+    this.refreshLevels();
+    this.resetNear();
   }
 
   // ---------- other players ----------
@@ -193,43 +244,42 @@ export class WorldScene {
       let o = this.others.get(p.id);
       if (!o) {
         const fig = makeKing(p.color);
-        const label = makeLabel(p.name, { height: 0.4, color: '#ffe08a' });
+        const label = makeLabel(`${p.name}${p.level ? ` \u00b7 Lv ${p.level}` : ''}`, { height: 0.42, color: '#ffe08a' });
         this.scene.add(fig.root, label);
         o = { fig, label, target: new THREE.Vector3(p.x, p.y, p.z), ry: p.ry, moving: p.moving };
         fig.root.position.copy(o.target);
         this.others.set(p.id, o);
       }
-      o.target.set(p.x, p.y, p.z);
-      o.ry = p.ry;
-      o.moving = p.moving;
+      o.target.set(p.x, p.y, p.z); o.ry = p.ry; o.moving = p.moving;
     }
-    for (const [id, o] of this.others) if (!seen.has(id)) this.removeOther(id, o);
+    for (const [id, o] of this.others) if (!seen.has(id)) { this.scene.remove(o.fig.root, o.label); this.others.delete(id); }
   }
 
-  removePlayer(id: string) { const o = this.others.get(id); if (o) this.removeOther(id, o); }
-  private removeOther(id: string, o: { fig: Figure; label: THREE.Sprite }) { this.scene.remove(o.fig.root, o.label); this.others.delete(id); }
+  removePlayer(id: string) { const o = this.others.get(id); if (o) { this.scene.remove(o.fig.root, o.label); this.others.delete(id); } }
 
   // ---------- input ----------
 
   onKey(e: KeyboardEvent, down: boolean) {
     const k = e.key.toLowerCase();
     if (down) this.keys.add(k); else this.keys.delete(k);
-    if (down && k === 'e' && this.near?.def && this.owners[this.near.def.id] !== this.myName) this.cb.onChallenge(this.near.def);
+    if (down && k === 'e' && this.near && this.near.kind !== 'home') this.cb.onEncounter(this.near);
   }
+  onDrag(dx: number, dy: number) { this.camYaw -= dx * 0.005; this.camPitch = Math.max(0.12, Math.min(1.3, this.camPitch + dy * 0.004)); }
+  onWheel(d: number) { this.camDist = Math.max(5, Math.min(40, this.camDist * (1 + Math.sign(d) * 0.1))); }
 
-  onDrag(dx: number, dy: number) {
-    this.camYaw -= dx * 0.005;
-    this.camPitch = Math.max(0.05, Math.min(1.35, this.camPitch + dy * 0.004));
-  }
+  // ---------- movement ----------
 
-  onWheel(d: number) { this.camDist = Math.max(3.5, Math.min(30, this.camDist * (1 + Math.sign(d) * 0.1))); }
-
-  // ---------- simulation ----------
-
-  private blocked(x: number, y: number, z: number): boolean {
-    const r = 0.3;
-    for (const [ox, oz] of [[-r, -r], [r, -r], [-r, r], [r, r]])
-      for (const oy of [0.1, 1.0, 1.7]) if (this.vox.solid(x + ox, y + oy, z + oz)) return true;
+  private blocked(x: number, z: number, fromX: number, fromZ: number): boolean {
+    if (x < 2 || z < 2 || x > WORLD_SIZE - 2 || z > WORLD_SIZE - 2) return true;
+    const h = heightAt(x, z);
+    if (h < WATER_LEVEL - 1.1) return true; // deep water
+    const step = Math.hypot(x - fromX, z - fromZ) || 1e-6;
+    if ((h - heightAt(fromX, fromZ)) / step > 1.4) return true; // cliffs
+    const r = 0.45;
+    for (const c of this.colliders) {
+      if (c.kind === 'circle') { if (Math.hypot(x - c.x, z - c.z) < c.r + r) return true; }
+      else if (x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return true;
+    }
     return false;
   }
 
@@ -241,87 +291,123 @@ export class WorldScene {
     if (k.has('s') || k.has('arrowdown')) fz += 1;
     if (k.has('a') || k.has('arrowleft')) fx -= 1;
     if (k.has('d') || k.has('arrowright')) fx += 1;
-    const moving = !!(fx || fz);
+    const moving = this.active && !!(fx || fz);
     const p = this.pos;
-    if (moving && this.active) {
+    if (moving) {
       const len = Math.hypot(fx, fz);
       const sin = Math.sin(this.camYaw), cos = Math.cos(this.camYaw);
       const dx = (fx * cos + fz * sin) / len, dz = (-fx * sin + fz * cos) / len;
-      const wading = p.y < WATER_LEVEL + 1;
-      const speed = (k.has('shift') ? 10 : 5.5) * (wading ? 0.55 : 1);
+      const wading = heightAt(p.x, p.z) < WATER_LEVEL;
+      const onRoad = roadDist(p.x, p.z) < 2;
+      const speed = (k.has('shift') ? 11 : 6.5) * (wading ? 0.5 : 1) * (onRoad ? 1.15 : 1);
       this.facing = Math.atan2(dx, dz);
-      for (const [ax, az] of [[dx * speed * dt, 0], [0, dz * speed * dt]]) {
-        const nx = p.x + ax, nz = p.z + az;
-        if (nx < 1 || nz < 1 || nx > WORLD_SIZE - 1 || nz > WORLD_SIZE - 1) continue;
-        if (!this.blocked(nx, p.y, nz)) { p.x = nx; p.z = nz; }
-        else if (this.grounded && !this.blocked(nx, p.y + 1.05, nz)) { p.x = nx; p.z = nz; p.y += 1.05; } // step up one block
-      }
+      const nx = p.x + dx * speed * dt, nz = p.z + dz * speed * dt;
+      if (!this.blocked(nx, p.z, p.x, p.z)) p.x = nx;
+      if (!this.blocked(p.x, nz, p.x, p.z)) p.z = nz;
     }
-    if (this.active && this.grounded && k.has(' ')) { this.vy = 8.5; this.grounded = false; }
-    this.vy -= 26 * dt;
-    let ny = p.y + this.vy * dt;
-    const ground = this.vox.groundBelow(p.x, p.z, p.y + 0.05);
-    if (this.vy > 0 && this.blocked(p.x, ny + 0.2, p.z)) { this.vy = 0; ny = p.y; }
-    if (ny <= ground) { ny = ground; this.vy = 0; this.grounded = true; } else this.grounded = false;
-    p.y = ny;
+    p.y = Math.max(heightAt(p.x, p.z), WATER_LEVEL - 0.9);
 
-    // king
     const fig = this.player;
     fig.root.position.copy(p);
     let dr = this.facing - fig.root.rotation.y;
     dr = Math.atan2(Math.sin(dr), Math.cos(dr));
     fig.root.rotation.y += dr * Math.min(1, dt * 12);
-    fig.animate(this.t, moving && this.active);
+    fig.animate(this.t, moving);
+
+    // army follows along the king's trail
+    const lastTrail = this.trail[0];
+    if (!lastTrail || lastTrail.distanceTo(p) > 0.25) { this.trail.unshift(p.clone()); if (this.trail.length > 400) this.trail.pop(); }
+    this.followers.forEach((f, i) => {
+      const want = this.trailPoint(1.9 * (i + 1));
+      const fp = f.fig.root.position;
+      const prev = fp.clone();
+      fp.lerp(want, Math.min(1, dt * 6));
+      fp.y = Math.max(heightAt(fp.x, fp.z), WATER_LEVEL - 0.9);
+      const v = fp.distanceTo(prev);
+      if (v > 0.002) f.fig.root.rotation.y = Math.atan2(fp.x - prev.x, fp.z - prev.z);
+      f.fig.animate(this.t + i, v / Math.max(dt, 1e-3) > 0.6);
+      f.label.position.set(fp.x, fp.y + 2.4, fp.z);
+    });
 
     // camera
-    const target = new THREE.Vector3(p.x, p.y + 1.6, p.z);
+    const target = new THREE.Vector3(p.x, p.y + 1.8, p.z);
     const cp = Math.cos(this.camPitch);
-    const cam = new THREE.Vector3(
-      target.x + Math.sin(this.camYaw) * cp * this.camDist,
-      target.y + Math.sin(this.camPitch) * this.camDist,
-      target.z + Math.cos(this.camYaw) * cp * this.camDist,
-    );
-    const g = this.vox.groundBelow(cam.x, cam.z, cam.y + 20);
-    if (cam.y < g + 0.6) cam.y = g + 0.6;
-    this.camera.position.lerp(cam, Math.min(1, dt * 10));
+    // pull the camera in if a hill would hide the king
+    let dist = this.camDist;
+    const dir = new THREE.Vector3(Math.sin(this.camYaw) * cp, Math.sin(this.camPitch), Math.cos(this.camYaw) * cp);
+    for (let i = 1; i <= 12; i++) {
+      const q = target.clone().addScaledVector(dir, (this.camDist * i) / 12);
+      const inWall = q.y < heightAt(q.x, q.z) + 9 && this.colliders.some((c) => c.kind === 'circle' ? Math.hypot(q.x - c.x, q.z - c.z) < c.r + 0.3 : q.x > c.x0 - 0.3 && q.x < c.x1 + 0.3 && q.z > c.z0 - 0.3 && q.z < c.z1 + 0.3);
+      if (heightAt(q.x, q.z) + 0.6 > q.y || inWall) { dist = Math.max(3, (this.camDist * (i - 1)) / 12); break; }
+    }
+    const cam = target.clone().addScaledVector(dir, dist);
+    cam.y = Math.max(cam.y, heightAt(cam.x, cam.z) + 1);
+    if (this.camera.position.distanceTo(cam) > 25) this.camera.position.copy(cam);
+    else this.camera.position.lerp(cam, Math.min(1, dt * 8));
     this.camera.lookAt(target);
 
-    // sun follows the player so shadows stay crisp nearby
-    this.sun.position.set(p.x + 30, p.y + 60, p.z + 20);
+    this.sun.position.set(p.x + 35, p.y + 70, p.z + 25);
     this.sun.target.position.copy(p);
+    const wt = (this.water.material as THREE.MeshStandardMaterial).map!;
+    wt.offset.set(this.t * 0.004, this.t * 0.002);
+    for (const c of this.scene.children) if (c.userData.cloud) { c.position.x += dt * 1.5; if (c.position.x > WORLD_SIZE + 60) c.position.x = -60; }
 
-    for (const c of this.clouds.children) { c.position.x += dt * 1.2; if (c.position.x > WORLD_SIZE + 40) c.position.x = -40; }
-
-    // flags flutter, rulers idle and watch you
     for (const c of this.castles) {
-      c.flags.forEach((f, i) => { f.rotation.y = Math.sin(this.t * 2 + i) * 0.25; });
-      if (c.ruler) {
+      c.flags.forEach((f, i) => { f.rotation.y = Math.sin(this.t * 2.2 + i) * 0.2; });
+      if (c.ruler?.root.visible) {
         c.ruler.animate(this.t, false);
         const d = Math.hypot(p.x - c.ruler.root.position.x, p.z - c.ruler.root.position.z);
-        const want = d < 14 ? Math.atan2(p.x - c.ruler.root.position.x, p.z - c.ruler.root.position.z) : 0;
+        const want = d < 16 ? Math.atan2(p.x - c.ruler.root.position.x, p.z - c.ruler.root.position.z) : 0;
         c.ruler.root.rotation.y += (want - c.ruler.root.rotation.y) * Math.min(1, dt * 4);
       }
     }
-
-    // other kings glide to their reported positions
+    for (const b of this.bands.values()) {
+      b.figs.forEach((f, i) => {
+        // camp members pace around the fire
+        const a = this.t * 0.25 + (i / 3) * Math.PI * 2;
+        const r = 1.8 + Math.sin(this.t * 0.6 + i) * 0.4;
+        f.root.position.set(Math.cos(a) * r, heightAt(b.home.x + Math.cos(a) * r, b.home.z + Math.sin(a) * r) - b.home.y, Math.sin(a) * r);
+        f.root.rotation.y = -a;
+        f.animate(this.t + i, true);
+      });
+    }
+    for (const t of this.treasures.values()) t.group.rotation.y += dt * (t.def.kind === 'chest' ? 0 : 0.8);
     for (const o of this.others.values()) {
       o.fig.root.position.lerp(o.target, Math.min(1, dt * 10));
       o.fig.root.rotation.y = o.ry;
       o.fig.animate(this.t, o.moving);
-      o.label.position.copy(o.fig.root.position).add(new THREE.Vector3(0, 2.5, 0));
+      o.label.position.copy(o.fig.root.position).add(new THREE.Vector3(0, 2.8, 0));
     }
 
-    // which castle gate are we standing at?
-    let near: Castle | null = null;
-    for (const c of this.castles) if (Math.hypot(p.x - c.gate.x, p.z - c.gate.z) < 4.5) near = c;
-    if (near !== this.near) {
-      this.near = near;
-      const owner = near?.def ? this.owners[near.def.id] ?? null : null;
-      this.cb.onNear(near?.def ?? null, !!near && (!near.def || owner === this.myName), owner);
-    }
+    if (!this.active) return;
+
+    // treasure and landmarks are picked up / discovered by walking close
+    for (const t of this.treasures.values()) if (Math.hypot(p.x - t.def.x, p.z - t.def.z) < 1.8) this.cb.onTreasure(t.def);
+    for (const l of this.landmarks) if (!this.prog.landmarks.includes(l.def.id) && Math.hypot(p.x - l.def.x, p.z - l.def.z) < 7) this.cb.onLandmark(l.def);
+
+    this.regionTimer -= dt;
+    if (this.regionTimer <= 0) { this.regionTimer = 0.5; const r = regionId(p.x, p.z); if (!this.prog.regions.includes(r)) this.cb.onRegion(r); }
+
+    // what are we standing next to?
+    let near: Target | null = null;
+    for (const c of this.castles) if (Math.hypot(p.x - c.gate.x, p.z - c.gate.z) < 4.5) near = c.def ? { kind: 'kingdom', def: c.def } : { kind: 'home' };
+    for (const b of this.bands.values()) if (Math.hypot(p.x - b.home.x, p.z - b.home.z) < 5) near = { kind: 'band', def: b.def };
+    const id = (t: Target | null) => (t ? (t.kind === 'home' ? 'home' : t.def.id) : '');
+    if (id(near) !== id(this.near)) { this.near = near; this.cb.onNear(near); }
 
     this.moveTimer -= dt;
     if (this.moveTimer <= 0) { this.moveTimer = 0.1; this.cb.onMove({ x: p.x, y: p.y, z: p.z, ry: fig.root.rotation.y, moving }); }
+  }
+
+  private trailPoint(dist: number): THREE.Vector3 {
+    let acc = 0;
+    for (let i = 1; i < this.trail.length; i++) {
+      const seg = this.trail[i - 1].distanceTo(this.trail[i]);
+      if (acc + seg >= dist) return this.trail[i - 1].clone().lerp(this.trail[i], (dist - acc) / seg);
+      acc += seg;
+    }
+    const last = this.trail[this.trail.length - 1] ?? this.pos;
+    return last.clone().add(new THREE.Vector3(0, 0, 0.01));
   }
 
   // ---------- minimap ----------
@@ -332,13 +418,11 @@ export class WorldScene {
     const g = cv.getContext('2d')!;
     const img = g.createImageData(WORLD_SIZE, WORLD_SIZE);
     for (let z = 0; z < WORLD_SIZE; z++) for (let x = 0; x < WORLD_SIZE; x++) {
-      const h = this.vox.height(x, z);
-      const bio = biomeAt(x, z, h);
-      let c = h <= WATER_LEVEL - 1 ? [46, 111, 192] : bio === 'sand' ? [220, 203, 138] : bio === 'snow' ? [240, 244, 250] : bio === 'stone' ? [138, 138, 138] : [95, 158, 58];
-      if (this.vox.paths.has(x | (z << 9)) && bio === 'grass') c = [154, 122, 82];
-      const k = 0.8 + h * 0.025;
-      const i = (z * WORLD_SIZE + x) * 4;
-      img.data.set([c[0] * k, c[1] * k, c[2] * k, 255], i);
+      const h = heightAt(x, z), b = biomeAt(x, z, h);
+      let c = h < WATER_LEVEL ? [52, 110, 170] : b === 'sand' ? [220, 200, 144] : b === 'snow' ? [240, 244, 248] : b === 'rock' ? [138, 132, 120] : b === 'forest' ? [63, 122, 50] : [106, 168, 62];
+      if (h >= WATER_LEVEL && roadDist(x, z) < 1.6) c = [168, 138, 92];
+      const k = 0.85 + Math.min(h, 14) * 0.015;
+      img.data.set([c[0] * k, c[1] * k, c[2] * k, 255], (z * WORLD_SIZE + x) * 4);
     }
     g.putImageData(img, 0, 0);
     return cv;
@@ -347,19 +431,19 @@ export class WorldScene {
   drawMinimap(cv: HTMLCanvasElement) {
     const g = cv.getContext('2d')!;
     const s = cv.width / WORLD_SIZE;
-    g.imageSmoothingEnabled = false;
     g.drawImage(this.minimapBase, 0, 0, cv.width, cv.height);
+    const dot = (x: number, z: number, col: string, r: number) => { g.fillStyle = '#1a1208'; g.fillRect(x * s - r - 1, z * s - r - 1, r * 2 + 2, r * 2 + 2); g.fillStyle = col; g.fillRect(x * s - r, z * s - r, r * 2, r * 2); };
     for (const c of this.castles) {
-      const hex = '#' + this.flagColor(c).toString(16).padStart(6, '0');
-      const x = (c.gate.x) * s, z = (c.gate.z - 10) * s;
-      g.fillStyle = '#1a1208'; g.fillRect(x - 6, z - 6, 12, 12);
-      g.fillStyle = hex; g.fillRect(x - 4, z - 4, 8, 8);
+      const col = (c.roofs[0].material as THREE.MeshStandardMaterial).color.getHexString();
+      dot(c.gate.x, c.gate.z - 10, `#${col}`, 5);
     }
-    for (const o of this.others.values()) { g.fillStyle = '#ffe08a'; g.fillRect(o.fig.root.position.x * s - 2, o.fig.root.position.z * s - 2, 4, 4); }
+    for (const b of this.bands.values()) dot(b.home.x, b.home.z, levelColor(bandLevel(b.def), this.myLevel), 2.5);
+    for (const l of this.landmarks) if (this.prog.landmarks.includes(l.def.id)) dot(l.def.x, l.def.z, '#d8c8ff', 2);
+    for (const o of this.others.values()) dot(o.fig.root.position.x, o.fig.root.position.z, '#ffe08a', 2);
     const px = this.pos.x * s, pz = this.pos.z * s;
     g.save(); g.translate(px, pz); g.rotate(-this.player.root.rotation.y + Math.PI);
     g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 1.5;
-    g.beginPath(); g.moveTo(0, -6); g.lineTo(4.5, 5); g.lineTo(-4.5, 5); g.closePath(); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 6); g.lineTo(-5, 6); g.closePath(); g.fill(); g.stroke();
     g.restore();
   }
 }
