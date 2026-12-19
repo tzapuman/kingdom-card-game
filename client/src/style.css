@@ -162,6 +162,7 @@ button:disabled { opacity: 0.45; cursor: default; filter: saturate(.4); }
 #battle-ui .unitcard.me { border-color: #5a7ad8; } #battle-ui .unitcard.foe { border-color: #d85a4a; }
 #battle-ui .unitcard img { width: 64px; height: 64px; }
 #battle-ui .unitcard h3 { margin: 0; font-size: 16px; color: #ffe8a8; }
+#battle-ui .unitcard h3 em { font: 600 11px 'Alegreya Sans', sans-serif; color: var(--mute); margin-left: 4px; } #battle-ui .unitcard h3 em.now { color: #ffd860; }
 #battle-ui .unitcard dl { display: grid; grid-template-columns: auto auto auto auto; gap: 0 8px; margin: 4px 0; font-size: 13px; }
 #battle-ui .unitcard dt { color: var(--mute); } #battle-ui .unitcard dd { margin: 0; font-weight: 700; }
 #battle-ui .unitcard p { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--mute); font-style: italic; }

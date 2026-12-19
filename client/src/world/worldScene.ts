@@ -231,7 +231,7 @@ export class WorldScene {
     this.followers = army.map((s, i) => {
       const fig = makeUnit(UNITS[s.unit].look);
       fig.root.scale.multiplyScalar(0.85);
-      const label = makeLabel(`${s.count}`, { height: 0.32, size: 26 });
+      const label = makeLabel(`${s.count} ${UNITS[s.unit].name}`, { height: 0.32, size: 26 });
       const p = this.pos.clone().add(new THREE.Vector3(0, 0, 1.8 * (i + 1)));
       p.y = heightAt(p.x, p.z);
       fig.root.position.copy(p);

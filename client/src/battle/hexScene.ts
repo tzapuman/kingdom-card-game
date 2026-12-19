@@ -27,22 +27,29 @@ function squadSize(unit: string, count: number): number {
   if (u.look.mounted || u.look.beast === 'bear' || u.look.beast === 'toad') return Math.min(n, 3);
   return n;
 }
+/** Soldiers are drawn larger on the battlefield than in the overworld so each type reads clearly. */
+const BATTLE_SCALE = 1.25;
 const FORMATION: [number, number][][] = [
   [[0, 0]], [[-0.3, 0.1], [0.3, -0.1]], [[0, -0.32], [-0.32, 0.22], [0.32, 0.22]],
   [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]], [[-0.34, -0.32], [0.34, -0.32], [0, 0], [-0.34, 0.32], [0.34, 0.32]],
 ];
 
 /** The count plate: big soldier count with a health bar for the front soldier. */
-function plateTexture(count: number, frac: number, side: 0 | 1): THREE.CanvasTexture {
-  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 64;
+function plateTexture(count: number, frac: number, side: 0 | 1, name: string): THREE.CanvasTexture {
+  const cv = document.createElement('canvas'); cv.width = 192; cv.height = 84;
   const g = cv.getContext('2d')!;
   g.fillStyle = side === 0 ? 'rgba(30,50,130,0.92)' : 'rgba(130,28,24,0.92)';
-  g.beginPath(); g.roundRect(2, 2, 124, 60, 12); g.fill();
+  g.beginPath(); g.roundRect(2, 2, 188, 80, 12); g.fill();
   g.strokeStyle = '#e8c060'; g.lineWidth = 3; g.stroke();
-  g.fillStyle = '#fff4d8'; g.font = '800 34px Alegreya Sans, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(`\u00d7${count}`, 64, 26);
-  g.fillStyle = '#1a0c06'; g.fillRect(14, 46, 100, 9);
-  g.fillStyle = frac > 0.5 ? '#6ad84a' : frac > 0.25 ? '#e8c040' : '#e84a3a'; g.fillRect(14, 46, 100 * frac, 9);
+  g.fillStyle = '#fff4d8'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '800 32px Alegreya Sans, system-ui, sans-serif';
+  g.fillText(`\u00d7${count}`, 96, 24);
+  g.font = '700 19px Alegreya Sans, system-ui, sans-serif';
+  let label = name;
+  while (g.measureText(label).width > 176 && label.length > 4) label = label.slice(0, -2) + '\u2026';
+  g.fillText(label, 96, 50);
+  g.fillStyle = '#1a0c06'; g.fillRect(16, 66, 160, 8);
+  g.fillStyle = frac > 0.5 ? '#6ad84a' : frac > 0.25 ? '#e8c040' : '#e84a3a'; g.fillRect(16, 66, 160 * frac, 8);
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
@@ -74,6 +81,7 @@ export class HexScene {
   private hover: { hex: Hex; point: THREE.Vector3 } | null = null;
   private pickedCard: string | null = null;
   private pickedCmd: string | null = null;
+  private inspect: BStack | null = null;
   private t = 0;
   private ended = false;
 
@@ -160,8 +168,9 @@ export class HexScene {
     const fig: Figure = { root, animate: (t, m) => figs.forEach((f, i) => f.animate(t + i * 0.37, m)) };
     root.position.copy(hexPos(s));
     root.rotation.y = s.side === 0 ? Math.PI / 2 : -Math.PI / 2;
-    const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: plateTexture(s.count, 1, s.side), depthTest: false, transparent: true }));
-    badge.scale.set(0.95, 0.48, 1);
+    root.scale.setScalar(BATTLE_SCALE);
+    const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: plateTexture(s.count, 1, s.side, UNITS[s.unit].name), depthTest: false, transparent: true }));
+    badge.scale.set(1.5, 0.66, 1);
     badge.renderOrder = 10;
     const base = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.7, 24), new THREE.MeshBasicMaterial({ color: s.side === 0 ? 0x5a8aff : 0xff5a4a, transparent: true, opacity: 0.8 }));
     base.rotation.x = -Math.PI / 2;
@@ -177,7 +186,7 @@ export class HexScene {
     if (n === v.n) return;
     for (const f of v.figs) v.fig.root.remove(f.root);
     v.figs.length = 0;
-    const scale = n === 1 ? 1 : UNITS[s.unit].look.mounted ? 0.58 : 0.66;
+    const scale = n === 1 ? 1 : UNITS[s.unit].look.mounted ? 0.66 : 0.74;
     FORMATION[n - 1].forEach(([x, z], i) => {
       const f = makeUnit(UNITS[s.unit].look);
       f.root.position.set(x, 0, z);
@@ -309,7 +318,7 @@ export class HexScene {
     const key = `${s.count}|${frac.toFixed(2)}`;
     if (v.shown !== key) {
       v.badge.material.map?.dispose();
-      v.badge.material.map = plateTexture(s.count, frac, s.side);
+      v.badge.material.map = plateTexture(s.count, frac, s.side, unitOf(s).name);
       v.badge.material.needsUpdate = true;
       v.shown = key;
       this.buildSquad(s, v);
@@ -383,6 +392,9 @@ export class HexScene {
     this.ray.setFromCamera(ndc, this.camera);
     const hit = this.ray.intersectObjects(this.tiles)[0];
     this.hover = hit ? { hex: hit.object.userData.hex as Hex, point: hit.point } : null;
+    // hovering a company shows its stats in the card at bottom left
+    const over = this.hover ? alive(this.st).find((s) => s.x === this.hover!.hex.x && s.y === this.hover!.hex.y) ?? null : null;
+    if (over !== this.inspect) { this.inspect = over; this.refreshCard(); }
     this.updateHint();
     this.refreshTiles();
     if (click && this.hover && this.myTurn && !this.busy) {
@@ -419,19 +431,25 @@ export class HexScene {
 
   private q<T extends HTMLElement = HTMLElement>(s: string) { return this.ui.querySelector<T>(s)!; }
 
+  /** The card at bottom left: the hovered company, or the one whose turn it is. */
+  private refreshCard() {
+    const st = this.st, a = this.inspect ?? this.active;
+    if (!a) return;
+    const u = unitOf(a);
+    const now = a === this.active ? '<em class="now">Acting now</em>' : `<em>${a.side ? 'Enemy' : 'Yours'}</em>`;
+    this.q('.unitcard').innerHTML = `<img src="${unitPortrait(a.unit)}" alt=""><div><h3>${esc(u.name)} <small>\u00d7${a.count}</small> ${now}</h3>
+      <dl><dt>Attack</dt><dd>${u.attack + st.cmd[a.side].attack}</dd><dt>Defense</dt><dd>${u.defense + st.cmd[a.side].defense}</dd>
+      <dt>Damage</dt><dd>${u.dmg[0]}\u2013${u.dmg[1]}</dd><dt>Health</dt><dd>${a.hpLeft}/${u.hp}</dd><dt>Speed</dt><dd>${speedOf(st, a)}</dd>${u.shots ? `<dt>Shots</dt><dd>${a.shots}</dd>` : ''}</dl>
+      <p>${esc(u.text)}</p>${this.effectsHtml(a)}</div>`;
+    this.q('.unitcard').className = `unitcard ${a.side ? 'foe' : 'me'}`;
+  }
+
   private refresh() {
     const st = this.st, a = this.active;
     // initiative order: rest of this round
     this.q('.order').innerHTML = `<span class="lbl">Round ${st.round}</span>` + st.queue.map((id) => getStack(st, id)).filter((s) => s.count > 0).slice(0, 12).map((s, i) =>
       `<div class="chip ${s.side ? 'foe' : 'me'} ${i === 0 ? 'now' : ''}" title="${esc(unitOf(s).name)}"><img src="${unitPortrait(s.unit)}" alt=""><b>${s.count}</b></div>`).join('');
-    if (a) {
-      const u = unitOf(a);
-      this.q('.unitcard').innerHTML = `<img src="${unitPortrait(a.unit)}" alt=""><div><h3>${esc(u.name)} <small>\u00d7${a.count}</small></h3>
-        <dl><dt>Attack</dt><dd>${u.attack + st.cmd[a.side].attack}</dd><dt>Defense</dt><dd>${u.defense + st.cmd[a.side].defense}</dd>
-        <dt>Damage</dt><dd>${u.dmg[0]}\u2013${u.dmg[1]}</dd><dt>Health</dt><dd>${a.hpLeft}/${u.hp}</dd><dt>Speed</dt><dd>${speedOf(st, a)}</dd>${u.shots ? `<dt>Shots</dt><dd>${a.shots}</dd>` : ''}</dl>
-        <p>${esc(u.text)}</p>${this.effectsHtml(a)}</div>`;
-      this.q('.unitcard').className = `unitcard ${a.side ? 'foe' : 'me'}`;
-    }
+    this.refreshCard();
     const me = st.cmd[0];
     this.q('.cmdinfo').innerHTML = `<b>${esc(me.name)}</b><span>Attack +${me.attack} \u00b7 Defense +${me.defense}</span><span class="${me.played ? 'used' : 'ready'}">${me.played ? 'Tactic used this round' : 'One tactic per round'}</span>`;
     const canCards = this.myTurn && !this.busy && !me.played;
@@ -487,7 +505,7 @@ export class HexScene {
     if (!a || !this.myTurn || this.busy) { hint.hidden = true; return; }
     const plan = this.hover ? this.planAt(this.hover.hex, this.hover.point) : null;
     let text = this.pickedCard ? `Choose a target for ${TACTICS[this.pickedCard].name}.`
-      : !this.st.commanded ? (this.pickedCmd ? `Click ${COMMANDS[this.pickedCmd].kind === 'buff' ? 'one of your companies' : 'an enemy company'} for ${COMMANDS[this.pickedCmd].name}.` : 'First pick one of the three commands above.')
+      : !this.st.commanded ? (this.pickedCmd ? `Click ${COMMANDS[this.pickedCmd].kind === 'buff' ? 'one of your companies' : 'an enemy company'} for ${COMMANDS[this.pickedCmd].name}.` : 'First pick one of the three commands at the bottom.')
       : `Your ${unitOf(a).name}: click a blue hex to move, a red enemy to attack.`;
     if (plan?.type === 'command') text = `${COMMANDS[plan.card].name} on ${unitOf(getStack(this.st, plan.target)).name}.`;
     else if (plan && (plan.type === 'melee' || plan.type === 'shoot')) {
@@ -551,7 +569,7 @@ export class HexScene {
   update(dt: number, aspect: number) {
     this.t += dt;
     const back = aspect < 1.4 ? 1.4 / aspect : 1;
-    this.camera.position.set(0, 19 * back, 17.5 * back);
+    this.camera.position.set(0, 16.5 * back, 19.5 * back);
     this.camera.lookAt(0, 0, 1.9);
     for (const a of [...this.anims]) {
       a.t += dt;
@@ -563,7 +581,7 @@ export class HexScene {
       const s = getStack(this.st, id);
       if (s.count <= 0 && !v.fig.root.parent) continue;
       const p = v.fig.root.position;
-      v.badge.position.set(p.x, (v.n > 1 ? 1.75 : 2.4) * (UNITS[s.unit].look.scale ?? 1) + (UNITS[s.unit].look.mounted ? 0.5 : 0), p.z + 0.35);
+      v.badge.position.set(p.x, ((v.n > 1 ? 1.9 : 2.4) * (UNITS[s.unit].look.scale ?? 1) + (UNITS[s.unit].look.mounted ? 0.5 : 0)) * BATTLE_SCALE, p.z + 0.35);
       v.base.position.set(p.x, 0.08, p.z);
       if (!this.anims.length) v.fig.animate(this.t + id, false);
       (v.base.material as THREE.MeshBasicMaterial).opacity = this.st.active === id ? 0.6 + Math.sin(this.t * 6) * 0.4 : 0.8;

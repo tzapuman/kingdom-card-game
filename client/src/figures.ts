@@ -71,8 +71,11 @@ function weapon(kind: UnitLook['weapon'] | 'scepter', trim: number): THREE.Group
   const steel = mat('metal', STEEL), wood = mat('wood', WOOD);
   switch (kind) {
     case 'spear': case 'pitchfork':
-      g.add(at(cyl(0.6 * P, 0.6 * P, 32 * P, wood, 6), 0, 6 * P, 0));
-      if (kind === 'spear') { const tip = at(new THREE.Mesh(new THREE.ConeGeometry(1.6 * P, 6 * P, 4), steel), 0, 25 * P, 0); g.add(tip); }
+      g.add(at(cyl(0.7 * P, 0.7 * P, (kind === 'spear' ? 44 : 32) * P, wood, 6), 0, (kind === 'spear' ? 12 : 6) * P, 0));
+      if (kind === 'spear') {
+        g.add(at(new THREE.Mesh(new THREE.ConeGeometry(1.9 * P, 8 * P, 4), steel), 0, 38 * P, 0));
+        g.add(at(rbox(0.4 * P, 4 * P, 6 * P, mat('cloth', trim), 0.2), 0, 31 * P, 3.2 * P));
+      }
       else for (const dx of [-1.6, 0, 1.6]) g.add(at(cyl(0.35 * P, 0.35 * P, 6 * P, steel, 4), dx * P, 24 * P, 0));
       break;
     case 'sword': case 'dagger': {
@@ -122,7 +125,11 @@ function weapon(kind: UnitLook['weapon'] | 'scepter', trim: number): THREE.Group
 
 function shieldMesh(color: number): THREE.Group {
   const g = new THREE.Group();
-  const face = rbox(1.2 * P, 13 * P, 10 * P, mat('cloth', color), 0.35);
+  const face = rbox(1.2 * P, 16 * P, 11 * P, mat('cloth', color), 0.35);
+  // kite point at the bottom
+  const tip = at(new THREE.Mesh(new THREE.ConeGeometry(5.4 * P, 6 * P, 4), mat('cloth', color)), 0, -10 * P, 0);
+  tip.rotation.x = Math.PI; tip.rotation.y = Math.PI / 4; tip.scale.z = 0.15;
+  g.add(tip);
   g.add(face);
   g.add(at(rbox(1.4 * P, 13.6 * P, 1 * P, mat('metal', STEEL), 0.4), 0, 0, 0));
   g.add(at(ball(2.2 * P, mat('gold', GOLD), 0.5, 1, 1), -0.8 * P, 1.5 * P, 0));
@@ -135,8 +142,15 @@ function helmet(kind: UnitLook['helmet'] | 'crown', trim: number): THREE.Object3
   switch (kind) {
     case 'cap': g.add(at(rbox(9 * P, 3 * P, 9 * P, mat('cloth', trim), 0.5), 0, 4 * P, 0)); break;
     case 'kettle':
-      g.add(at(ball(4.9 * P, steel, 1, 0.75, 1), 0, 3 * P, 0));
-      g.add(at(cyl(7.5 * P, 7.5 * P, 0.8 * P, steel, 16), 0, 2.4 * P, 0));
+      g.add(at(cyl(4.2 * P, 4.9 * P, 4 * P, steel, 12), 0, 4.4 * P, 0));
+      g.add(at(cyl(6 * P, 6 * P, 0.7 * P, steel, 12), 0, 2.6 * P, 0));
+      break;
+    case 'nasal':
+      // conical helm with a nose guard, the classic spearman's helmet
+      g.add(at(new THREE.Mesh(new THREE.ConeGeometry(5.2 * P, 7 * P, 12), steel), 0, 6.2 * P, 0));
+      g.add(at(cyl(5 * P, 5 * P, 1.6 * P, steel, 12), 0, 2.8 * P, 0));
+      g.add(at(rbox(1.2 * P, 4.5 * P, 0.8 * P, steel, 0.3), 0, 0.6 * P, 4.8 * P));
+      g.add(at(rbox(9.2 * P, 4 * P, 1 * P, mat('metal', 0x8a8e96), 0.3), 0, -1.5 * P, -4.4 * P)); // mail neck guard
       break;
     case 'great':
       g.add(rbox(9.4 * P, 9.6 * P, 9.4 * P, steel, 0.35));
@@ -213,7 +227,7 @@ export function makeHuman(o: HumanOpts): Figure {
     const w = weapon(o.weapon, o.trim);
     w.position.y += -11 * P; w.position.z += 1 * P;
     armR.add(w);
-    armR.rotation.x = -0.45;
+    armR.rotation.x = o.weapon === 'spear' ? -0.2 : -0.45;
   }
   if (o.shield !== undefined) { const s = shieldMesh(o.shield); at(s, -3 * P, -8 * P, 1.5 * P); armL.add(s); }
 
@@ -409,7 +423,7 @@ export function makeUnit(look: UnitLook): Figure {
   else if (look.beast === 'wolf' || look.beast === 'bear') fig = makeBeast(look.beast, look.body, look.trim);
   else if (look.beast) fig = makeCritter(look.beast, look.body, look.trim);
   else {
-    const armored = ['great', 'kettle', 'horned'].includes(look.helmet) && look.weapon !== 'crossbow';
+    const armored = ['great', 'kettle', 'nasal', 'horned'].includes(look.helmet) && look.weapon !== 'crossbow';
     const human = makeHuman({
       body: look.body, trim: look.trim, helmet: look.helmet, weapon: look.weapon, shield: look.shield, cape: look.cloak ?? null, skin: look.skin,
       beard: look.skin ? null : look.helmet === 'mitre' ? 0xdedede : look.helmet === 'great' || look.helmet === 'skull' ? null : 0x5a3a1a,

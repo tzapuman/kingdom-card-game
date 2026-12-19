@@ -5,7 +5,7 @@ export type Faction = 'dawn' | 'choir' | 'wild';
 export interface UnitLook {
   body: number;
   trim: number;
-  helmet: 'none' | 'cap' | 'kettle' | 'great' | 'hood' | 'mitre' | 'horned' | 'skull';
+  helmet: 'none' | 'cap' | 'kettle' | 'nasal' | 'great' | 'hood' | 'mitre' | 'horned' | 'skull';
   weapon: 'spear' | 'sword' | 'bow' | 'crossbow' | 'banner' | 'staff' | 'catapult' | 'dagger' | 'pitchfork' | 'axe' | 'mace' | 'none';
   shield?: number;          // shield colour, if carried
   mounted?: boolean;
@@ -41,7 +41,7 @@ export const UNITS: Record<string, UnitType> = Object.fromEntries([
   T({ id: 'militia', name: 'Militia', faction: 'dawn', tier: 1, attack: 3, defense: 3, dmg: [1, 3], hp: 8, speed: 4, cost: 25,
     text: 'Village levies with pitchforks and courage.', look: { body: 0x8a6a3c, trim: 0x5b4325, helmet: 'cap', weapon: 'pitchfork' } }),
   T({ id: 'spearman', name: 'Spearman', faction: 'dawn', tier: 2, attack: 5, defense: 7, dmg: [2, 4], hp: 14, speed: 4, cost: 60,
-    text: 'A wall of shields and spear points.', look: { body: 0x3f5fa8, trim: 0xd8d8d8, helmet: 'kettle', weapon: 'spear', shield: 0x3f5fa8 } }),
+    text: 'A wall of shields and spear points.', look: { body: 0x3f5fa8, trim: 0xf0e8d0, helmet: 'nasal', weapon: 'spear', shield: 0x2f4f98 } }),
   T({ id: 'archer', name: 'Longbowman', faction: 'dawn', tier: 2, attack: 6, defense: 3, dmg: [2, 3], hp: 10, speed: 4, shots: 12, cost: 70,
     text: 'Shoots from afar. Weak when enemies reach them.', look: { body: 0x3e7a3a, trim: 0x7a5a2a, helmet: 'hood', weapon: 'bow', cloak: 0x2f5e2a } }),
   T({ id: 'crossbow', name: 'Crossbowman', faction: 'dawn', tier: 3, attack: 8, defense: 5, dmg: [3, 6], hp: 16, speed: 4, shots: 8, cost: 120,
@@ -65,7 +65,7 @@ export const UNITS: Record<string, UnitType> = Object.fromEntries([
   T({ id: 'wolf', name: 'Grey Wolf', faction: 'wild', tier: 2, attack: 6, defense: 4, dmg: [2, 5], hp: 14, speed: 8, cost: 0,
     text: 'Hunts in packs.', look: { body: 0x7a7a80, trim: 0x5a5a60, helmet: 'none', weapon: 'none', beast: 'wolf' } }),
   T({ id: 'deserter', name: 'Deserter', faction: 'wild', tier: 2, attack: 6, defense: 6, dmg: [2, 5], hp: 14, speed: 4, cost: 0,
-    text: 'Soldiers who broke their oath.', look: { body: 0x5a5a40, trim: 0x8a8a70, helmet: 'kettle', weapon: 'axe', shield: 0x5a4a2a } }),
+    text: 'Soldiers who broke their oath.', look: { body: 0x5a5a40, trim: 0x8a8a70, helmet: 'nasal', weapon: 'axe', shield: 0x5a4a2a } }),
   T({ id: 'zealot', name: 'Choir Zealot', faction: 'choir', tier: 2, attack: 7, defense: 4, dmg: [2, 5], hp: 13, speed: 5, cost: 0,
     text: 'Masked fanatics of the Hollow Choir.', look: { body: 0x3a2a48, trim: 0x9a8ab0, helmet: 'skull', weapon: 'mace', cloak: 0x2a1a38 } }),
   T({ id: 'hollowbow', name: 'Hollow Archer', faction: 'choir', tier: 3, attack: 8, defense: 4, dmg: [3, 5], hp: 14, speed: 4, shots: 10, cost: 0,
