@@ -142,8 +142,7 @@ export function buildLandmark(kind: 'shrine' | 'ruin' | 'stones' | 'grave', x: n
     top.rotation.y = Math.PI / 4; place(top, x, y + 3.6, z);
     const orb = new THREE.Mesh(new THREE.SphereGeometry(0.35, 16, 12), new THREE.MeshStandardMaterial({ color: 0xffe08a, emissive: 0xffc040, emissiveIntensity: 2 }));
     place(orb, x, y + 1.3, z);
-    const light = place(new THREE.PointLight(0xffc060, 6, 8), x, y + 1.6, z);
-    g.add(plinth, top, orb, light);
+    g.add(plinth, top, orb);
     colliders.push({ kind: 'circle', x, z, r: 1.4 });
   }
   return { group: g, colliders };
@@ -181,6 +180,7 @@ export function campfire(): THREE.Group {
   for (let i = 0; i < 5; i++) { const l = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.9, 6), new THREE.MeshStandardMaterial({ color: 0x4a3018 }))); l.rotation.z = Math.PI / 2; l.rotation.y = (i / 5) * Math.PI; place(l, 0, 0.1, 0); g.add(l); }
   const flame = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.8, 8), new THREE.MeshStandardMaterial({ color: 0xff8a20, emissive: 0xff6a00, emissiveIntensity: 2 }));
   place(flame, 0, 0.5, 0);
-  g.add(flame, place(new THREE.PointLight(0xff8a30, 5, 7), 0, 1, 0));
+  // no real light: dozens of point lights would make every material slow to draw
+  g.add(flame);
   return g;
 }

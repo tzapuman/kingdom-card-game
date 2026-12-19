@@ -1,6 +1,6 @@
 // Painted icons for tactic cards, items and unit portraits.
 import * as THREE from 'three';
-import { TACTICS, UNITS, ITEMS, RARITY_COLOR } from '../../../shared/units';
+import { TACTICS, UNITS, ITEMS, RARITY_COLOR, COMMANDS } from '../../../shared/units';
 import { makeUnit } from '../figures';
 
 const cache = new Map<string, string>();
@@ -30,6 +30,25 @@ const glyphs: Record<string, (g: CanvasRenderingContext2D, s: number) => void> =
   banner(g, s) { g.fillStyle = '#7a5432'; g.fillRect(s * 0.3, s * 0.15, s * 0.05, s * 0.7); g.fillStyle = '#c83a2e'; g.beginPath(); g.moveTo(s * 0.35, s * 0.18); g.lineTo(s * 0.75, s * 0.18); g.lineTo(s * 0.65, s * 0.36); g.lineTo(s * 0.75, s * 0.54); g.lineTo(s * 0.35, s * 0.54); g.fill(); },
   relic(g, s) { g.fillStyle = '#e0b030'; g.fillRect(s * 0.3, s * 0.4, s * 0.4, s * 0.4); g.beginPath(); g.moveTo(s * 0.26, s * 0.42); g.lineTo(s * 0.5, s * 0.2); g.lineTo(s * 0.74, s * 0.42); g.fill(); g.fillStyle = '#ff5a5a'; g.beginPath(); g.arc(s / 2, s * 0.58, s * 0.07, 0, 7); g.fill(); },
 };
+
+const COMMAND_GLYPH: Record<string, string> = { rally: 'horn', brace: 'shield', mend: 'cross', weaken: 'sword', expose: 'shield', smite: 'flame', march: 'boot', bless: 'sun', hobble: 'caltrop', hush: 'mask', terror: 'mask', fury: 'sword' };
+
+export function commandIcon(id: string): string {
+  const k = `c-${id}`;
+  if (!cache.has(k)) {
+    const c = COMMANDS[id];
+    cache.set(k, draw(96, (g, s) => {
+      const col = `#${c.color.toString(16).padStart(6, '0')}`;
+      const gr = g.createRadialGradient(s / 2, s * 0.4, 4, s / 2, s / 2, s * 0.7);
+      gr.addColorStop(0, col); gr.addColorStop(1, c.kind === 'buff' ? '#0c1a0c' : '#1a0606');
+      g.fillStyle = gr; g.fillRect(0, 0, s, s);
+      glyphs[COMMAND_GLYPH[id] ?? 'sun'](g, s);
+      if (c.kind === 'debuff') { g.strokeStyle = 'rgba(255,60,40,0.85)'; g.lineWidth = s * 0.06; g.beginPath(); g.moveTo(s * 0.15, s * 0.85); g.lineTo(s * 0.85, s * 0.15); g.stroke(); }
+      else { g.fillStyle = 'rgba(120,255,120,0.9)'; g.beginPath(); g.moveTo(s * 0.82, s * 0.08); g.lineTo(s * 0.94, s * 0.24); g.lineTo(s * 0.7, s * 0.24); g.fill(); }
+    }));
+  }
+  return cache.get(k)!;
+}
 
 const TACTIC_GLYPH: Record<string, string> = { bless: 'sun', shieldwall: 'shield', haste: 'boot', warcry: 'horn', mend: 'cross', holyfire: 'flame', volley: 'arrows', slow: 'caltrop', curse: 'mask' };
 

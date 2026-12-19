@@ -4,12 +4,12 @@ import './style.css';
 import { WorldScene, levelColor, type Target } from './world/worldScene';
 import { HexScene, type BattleResult } from './battle/hexScene';
 import { Net } from './net';
-import { KINGDOMS, HOME, REGION_XP, kingdomLevel, bandLevel, type KingdomDef, type BandDef } from '../../shared/world';
-import { RARITY_COLOR, UNITS, powerLevel, rollItem, xpForLevel, type Stack } from '../../shared/units';
+import { KINGDOMS, HOME, REGION_XP, kingdomLevel, bandLevel, biomeDef, biomeAt, type KingdomDef, type BandDef } from '../../shared/world';
+import { RARITY_COLOR, UNITS, RANDOM_BOONS, powerLevel, rollItem, xpForLevel, commandsForLevel, boonDef, type Stack } from '../../shared/units';
 import type { ServerMsg } from '../../shared/protocol';
 import { load, save, level, hero, gainXp, gainGold, type Progress } from './state';
 import { dialog, closeDialog, dialogOpen, toast, armyHtml, openBackpack, openArmy, openChronicle, openIntro, esc } from './ui/panels';
-import { itemIcon } from './battle/icons';
+import { itemIcon, unitPortrait as unitPortraitUrl } from './battle/icons';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const store = {
@@ -102,6 +102,11 @@ function startWorld() {
       save(prog);
     },
     onRegion: (r) => { prog.regions.push(r); xp(REGION_XP, 'exploration'); save(prog); },
+    onBiome: (id) => {
+      const b = biomeDef(id), z = $('#zone');
+      z.innerHTML = `<h2>${esc(b.name)}</h2><p>${esc(b.blurb)}</p>`;
+      z.classList.remove('show'); void z.offsetWidth; z.classList.add('show');
+    },
     onEncounter: (t) => encounter(t),
     onMove: (p) => { net.send({ t: 'move', ...p }); prog.pos = { x: p.x, z: p.z }; },
   }, prog);
@@ -174,7 +179,8 @@ function showPrompt(t: Target | null) {
 function enemyOf(t: Foe): { name: string; army: Stack[]; attack: number; defense: number; level: number; tactics: string[] } {
   if (t.kind === 'kingdom') return { name: t.def.ruler, army: t.def.garrison, attack: t.def.heroAttack, defense: t.def.heroDefense, level: Math.max(1, Math.round(kingdomLevel(t.def) / 3)), tactics: t.def.tactics };
   const b = t.def as BandDef;
-  return { name: b.name, army: b.army, attack: 0, defense: 0, level: 1, tactics: bandLevel(b) > 8 ? ['curse', 'warcry'] : [] };
+  const l = bandLevel(b);
+  return { name: b.name, army: b.army, attack: Math.floor(l / 6), defense: Math.floor(l / 6), level: Math.max(1, Math.round(l / 3)), tactics: l > 8 ? ['curse', 'warcry'] : [] };
 }
 
 function encounter(t: Target) {
@@ -185,6 +191,10 @@ function encounter(t: Target) {
 function encounterFoe(t: Foe) {
   if (!prog.army.length) { toast('You have no army! Return to Dawnhold and recruit soldiers.'); return; }
   const foe = enemyOf(t);
+  // three blessings: attack, defense and one at random that suits this army
+  const shooters = prog.army.some((s) => UNITS[s.unit].shots);
+  const pool = RANDOM_BOONS.filter((b) => b !== 'quiver' || shooters);
+  const boons = ['might', 'ward', pool[Math.floor(Math.random() * pool.length)]].map((id) => boonDef(id, level(prog)));
   const l = t.kind === 'kingdom' ? kingdomLevel(t.def) : bandLevel(t.def as BandDef);
   const myLv = powerLevel(prog.army);
   const el = dialog(`
@@ -192,12 +202,25 @@ function encounterFoe(t: Foe) {
     ${t.kind === 'kingdom' ? `<p class="sub">${esc((t.def as KingdomDef).motto)}</p>` : ''}
     <div class="versus"><div><h3>Your army</h3>${armyHtml(prog.army)}</div><div><h3>${esc(foe.name)}</h3>${armyHtml(foe.army)}</div></div>
     ${l - myLv >= 5 ? '<p class="warn">Your captains warn that this enemy is far stronger than your host.</p>' : ''}
-    <div class="row"><button class="fight">To battle!</button><button class="back">Withdraw</button></div>`, 'wide');
+    <h3>Your blessing before battle <small>choose one, then the company that receives it</small></h3>
+    <div class="boons">${boons.map((b) => `<button class="boon" data-b="${b.id}" style="--c:#${b.color.toString(16).padStart(6, '0')}"><b>${esc(b.name)}</b><span>${esc(b.text)}</span></button>`).join('')}</div>
+    <div class="army pickarmy">${prog.army.map((s, i) => `<button class="stack ${i === 0 ? 'on' : ''}" data-i="${i}"><img src="${unitPortraitUrl(s.unit)}" alt=""><b>${s.count}</b><span>${esc(UNITS[s.unit].name)}</span></button>`).join('')}</div>
+    <div class="row"><button class="fight" disabled>To battle!</button><button class="back">Withdraw</button></div>`, 'wide');
+  let boon: string | null = null, target = 0;
+  el.querySelectorAll<HTMLButtonElement>('.boon').forEach((b) => (b.onclick = () => {
+    boon = b.dataset.b!;
+    el.querySelectorAll('.boon').forEach((x) => x.classList.toggle('on', x === b));
+    el.querySelector<HTMLButtonElement>('.fight')!.disabled = false;
+  }));
+  el.querySelectorAll<HTMLButtonElement>('.pickarmy .stack').forEach((b) => (b.onclick = () => {
+    target = Number(b.dataset.i);
+    el.querySelectorAll('.pickarmy .stack').forEach((x) => x.classList.toggle('on', x === b));
+  }));
   el.querySelector<HTMLButtonElement>('.back')!.onclick = closeDialog;
-  el.querySelector<HTMLButtonElement>('.fight')!.onclick = () => { closeDialog(); startBattle(t, foe); };
+  el.querySelector<HTMLButtonElement>('.fight')!.onclick = () => { if (!boon) return; closeDialog(); startBattle(t, foe, { stack: target, id: boon }); };
 }
 
-function startBattle(t: Foe, foe: ReturnType<typeof enemyOf>) {
+function startBattle(t: Foe, foe: ReturnType<typeof enemyOf>, boon?: { stack: number; id: string }) {
   if (!world) return;
   world.active = false;
   world.keys.clear();
@@ -205,8 +228,9 @@ function startBattle(t: Foe, foe: ReturnType<typeof enemyOf>) {
   const h = hero(prog);
   const title = t.kind === 'kingdom' ? `Siege of ${t.def.name}` : `Battle with ${foe.name}`;
   battle = new HexScene(
-    { name: prog.name, attack: h.attack, defense: h.defense, speed: h.speed, level: level(prog), army: prog.army, tactics: h.tactics },
-    foe, title, (r) => endBattle(t, r));
+    { name: prog.name, attack: h.attack, defense: h.defense, speed: h.speed, level: level(prog), army: prog.army, tactics: h.tactics, commands: h.commands, boon },
+    { ...foe, commands: commandsForLevel(foe.level + 1), boon: { stack: Math.floor(Math.random() * foe.army.length), id: ['might', 'ward', ...RANDOM_BOONS][Math.floor(Math.random() * 7)] } },
+    title, (r) => endBattle(t, r), battleEnv());
 }
 
 function endBattle(t: Foe, r: BattleResult) {
@@ -261,6 +285,13 @@ function endBattle(t: Foe, r: BattleResult) {
 }
 
 const unitName = (id: string) => UNITS[id]?.name ?? id;
+
+/** The battlefield looks like the land you're fighting in. */
+function battleEnv() {
+  const b = biomeDef(biomeAt(world!.pos.x, world!.pos.z));
+  const leaf = { heartland: 0x4f8f34, darkwood: 0x2f6a3a, fens: 0x6a7a3a, frost: 0xdfe8ee, barrens: 0x6a8a3a, ashlands: 0x2a2422 }[b.id];
+  return { ground: b.ground[0], fog: b.fog, leaf };
+}
 
 function afterArmyChange() { world?.setArmy(prog.army); renderHud(); }
 

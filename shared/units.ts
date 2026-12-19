@@ -9,7 +9,8 @@ export interface UnitLook {
   weapon: 'spear' | 'sword' | 'bow' | 'crossbow' | 'banner' | 'staff' | 'catapult' | 'dagger' | 'pitchfork' | 'axe' | 'mace' | 'none';
   shield?: number;          // shield colour, if carried
   mounted?: boolean;
-  beast?: 'wolf' | 'bear';
+  beast?: 'wolf' | 'bear' | 'boar' | 'deer' | 'rabbit' | 'goat' | 'spider' | 'toad' | 'scorpion';
+  skin?: number;
   scale?: number;
   cloak?: number;
 }
@@ -75,6 +76,29 @@ export const UNITS: Record<string, UnitType> = Object.fromEntries([
     text: 'Enormous and furious.', look: { body: 0x5a3a24, trim: 0x3a2414, helmet: 'none', weapon: 'none', beast: 'bear' } }),
   T({ id: 'abomination', name: 'Choir Colossus', faction: 'choir', tier: 6, attack: 19, defense: 15, dmg: [20, 32], hp: 140, speed: 5, cost: 0,
     text: 'Stitched together from a hundred silences.', look: { body: 0x4a3a5a, trim: 0xb0a0c8, helmet: 'skull', weapon: 'axe', scale: 1.45 } }),
+
+  // ---- biome creatures ----
+  T({ id: 'boar', name: 'Wild Boar', faction: 'wild', tier: 2, attack: 6, defense: 5, dmg: [2, 5], hp: 16, speed: 6, cost: 0,
+    text: 'Tusks and temper. Darkwood is full of them.', look: { body: 0x5a4030, trim: 0x3a2818, helmet: 'none', weapon: 'none', beast: 'boar' } }),
+  T({ id: 'fenspider', name: 'Fen Spider', faction: 'wild', tier: 3, attack: 8, defense: 5, dmg: [3, 6], hp: 18, speed: 7, noRetaliation: true, cost: 0,
+    text: 'Strikes from the reeds before anyone can answer.', look: { body: 0x3a3a2a, trim: 0x8a9a3a, helmet: 'none', weapon: 'none', beast: 'spider' } }),
+  T({ id: 'bogtoad', name: 'Bog Lurker', faction: 'wild', tier: 4, attack: 11, defense: 12, dmg: [7, 12], hp: 65, speed: 4, cost: 0,
+    text: 'A toad the size of a cart, older than the fens.', look: { body: 0x5a7a3a, trim: 0xc8b85a, helmet: 'none', weapon: 'none', beast: 'toad' } }),
+  T({ id: 'snowwolf', name: 'Frost Wolf', faction: 'wild', tier: 3, attack: 8, defense: 6, dmg: [3, 6], hp: 20, speed: 9, cost: 0,
+    text: 'White as the peaks and twice as cold.', look: { body: 0xe8eef4, trim: 0xa8b8c8, helmet: 'none', weapon: 'none', beast: 'wolf' } }),
+  T({ id: 'goatrider', name: 'Peak Goatherd', faction: 'wild', tier: 2, attack: 5, defense: 6, dmg: [2, 4], hp: 14, speed: 6, shots: 8, cost: 0,
+    text: 'Mountain folk with slings. Not friendly to strangers.', look: { body: 0x8a6a4a, trim: 0xd8d0c0, helmet: 'cap', weapon: 'staff', cloak: 0xe8e0d0 } }),
+  T({ id: 'icetroll', name: 'Ice Troll', faction: 'wild', tier: 5, attack: 15, defense: 13, dmg: [12, 20], hp: 95, speed: 5, cost: 0,
+    text: 'Huge, slow to anger, slower to die.', look: { body: 0x6a7a8a, trim: 0xc8d8e8, helmet: 'none', weapon: 'mace', skin: 0x9ab0c0, scale: 1.55 } }),
+  T({ id: 'raider', name: 'Barrens Raider', faction: 'wild', tier: 2, attack: 7, defense: 4, dmg: [2, 5], hp: 13, speed: 6, cost: 0,
+    text: 'Red-cloaked riders of the dry country.', look: { body: 0xa8582a, trim: 0x3a2a1a, helmet: 'hood', weapon: 'sword', cloak: 0x8a2a1a } }),
+  T({ id: 'scorpion', name: 'Giant Scorpion', faction: 'wild', tier: 3, attack: 9, defense: 9, dmg: [3, 7], hp: 22, speed: 6, doubleAttack: true, cost: 0,
+    text: 'Pincer, then sting.', look: { body: 0x8a4a2a, trim: 0x3a1a0a, helmet: 'none', weapon: 'none', beast: 'scorpion' } }),
+  T({ id: 'lancer', name: 'Barrens Lancer', faction: 'wild', tier: 4, attack: 12, defense: 9, dmg: [7, 12], hp: 45, speed: 8, noRetaliation: true, cost: 0,
+    text: 'A charge out of the dust.', look: { body: 0xa8582a, trim: 0xe0b030, helmet: 'kettle', weapon: 'spear', mounted: true, cloak: 0x8a2a1a } }),
+  T({ id: 'ashhound', name: 'Ash Hound', faction: 'choir', tier: 3, attack: 9, defense: 5, dmg: [3, 7], hp: 18, speed: 9, cost: 0,
+    text: 'Choir kennels breed them on cinders.', look: { body: 0x2a2626, trim: 0xff5a1a, helmet: 'none', weapon: 'none', beast: 'wolf' } }),
+
 ].map((u) => [u.id, u]));
 
 export const RECRUITABLE = Object.values(UNITS).filter((u) => u.cost > 0);
@@ -108,11 +132,53 @@ export const TACTICS: Record<string, Tactic> = Object.fromEntries([
 
 export const STARTING_TACTICS = ['bless', 'shieldwall', 'warcry', 'holyfire', 'mend'];
 
+// ---------- commands: the buff/debuff chosen before every company acts ----------
+
+export interface Command { id: string; name: string; kind: 'buff' | 'debuff'; text: string; color: number; level: number }
+
+export const COMMANDS: Record<string, Command> = Object.fromEntries([
+  { id: 'rally', name: 'Rally', kind: 'buff', text: '+3 attack until the end of the round.', color: 0xd8582a, level: 1 },
+  { id: 'brace', name: 'Brace', kind: 'buff', text: '+3 defense until the end of the round.', color: 0x6a8ac8, level: 1 },
+  { id: 'mend', name: 'Bind Wounds', kind: 'buff', text: 'Heals 10 + 5 per level hit points and raises fallen soldiers.', color: 0x6ad86a, level: 1 },
+  { id: 'weaken', name: 'Weaken', kind: 'debuff', text: '−3 attack until the end of the round.', color: 0x9a6a4a, level: 1 },
+  { id: 'expose', name: 'Expose', kind: 'debuff', text: '−3 defense until the end of the round.', color: 0xc84a4a, level: 1 },
+  { id: 'smite', name: 'Smite', kind: 'debuff', text: '6 + 3 per level damage to a company.', color: 0xff8a2a, level: 1 },
+  { id: 'march', name: 'Quick March', kind: 'buff', text: '+2 speed until the end of the round.', color: 0x5ac8a8, level: 2 },
+  { id: 'bless', name: 'Blessed Steel', kind: 'buff', text: 'Deals maximum damage this round.', color: 0xffd84a, level: 3 },
+  { id: 'hobble', name: 'Hobble', kind: 'debuff', text: '−2 speed until the end of the round.', color: 0x8a7a6a, level: 3 },
+  { id: 'hush', name: 'Hush', kind: 'debuff', text: 'Deals minimum damage this round.', color: 0x8a6ab0, level: 4 },
+  { id: 'terror', name: 'Terror', kind: 'debuff', text: 'Cannot strike back this round.', color: 0x4a2a5a, level: 5 },
+  { id: 'fury', name: 'Battle Fury', kind: 'buff', text: '+25% damage this round.', color: 0xff4a2a, level: 6 },
+].map((c) => [c.id, c as Command]));
+
+/** Commands you can be offered at a given level. */
+export const commandsForLevel = (level: number, extra: string[] = []) =>
+  [...new Set([...Object.values(COMMANDS).filter((c) => c.level <= level).map((c) => c.id), ...extra.filter((e) => COMMANDS[e])])];
+
+// ---------- boons: one blessing on one company before battle ----------
+
+export interface Boon { id: string; name: string; text: string; color: number }
+export const boonPower = (level: number) => 2 + Math.floor(level / 2);
+export function boonDef(id: string, level: number): Boon {
+  const n = boonPower(level);
+  const all: Record<string, Boon> = {
+    might: { id: 'might', name: 'Sharpened Steel', text: `+${n} attack for the whole battle.`, color: 0xd8582a },
+    ward: { id: 'ward', name: 'Tempered Armour', text: `+${n} defense for the whole battle.`, color: 0x6a8ac8 },
+    swift: { id: 'swift', name: 'Fleet Boots', text: '+2 speed for the whole battle.', color: 0x5ac8a8 },
+    wrath: { id: 'wrath', name: 'Righteous Wrath', text: '+20% damage for the whole battle.', color: 0xff4a2a },
+    riposte: { id: 'riposte', name: 'Riposte', text: 'Strikes back twice each round.', color: 0xc8a8ff },
+    unstoppable: { id: 'unstoppable', name: 'Unstoppable', text: 'Enemies cannot strike back at it.', color: 0xffd84a },
+    quiver: { id: 'quiver', name: 'Full Quivers', text: 'Double shots (archers and engines).', color: 0xb0b0b0 },
+  };
+  return all[id];
+}
+export const RANDOM_BOONS = ['swift', 'wrath', 'riposte', 'unstoppable', 'quiver'];
+
 // ---------- items ----------
 
 export type Slot = 'weapon' | 'armor' | 'helm' | 'trinket';
 export type Rarity = 'common' | 'rare' | 'epic' | 'legendary';
-export interface Bonus { attack?: number; defense?: number; speed?: number; gold?: number; xp?: number; tactic?: string }
+export interface Bonus { attack?: number; defense?: number; speed?: number; gold?: number; xp?: number; tactic?: string; command?: string }
 export interface Item { id: string; name: string; slot: Slot; rarity: Rarity; bonus: Bonus; text: string; icon: string }
 
 export const RARITY_COLOR: Record<Rarity, string> = { common: '#d8d0c0', rare: '#4aa8ff', epic: '#c070ff', legendary: '#ff9a2a' };
@@ -125,12 +191,12 @@ export const ITEMS: Record<string, Item> = Object.fromEntries([
   { id: 'warhammer', name: 'Dawnforged Warhammer', slot: 'weapon', rarity: 'rare', bonus: { attack: 3 }, text: 'Blessed at the Sun Chapel.', icon: 'hammer' },
   { id: 'mail', name: 'Templar Mail', slot: 'armor', rarity: 'rare', bonus: { defense: 3 }, text: 'Each ring etched with a prayer.', icon: 'armor' },
   { id: 'scout_boots', name: 'Boots of the Long Road', slot: 'trinket', rarity: 'rare', bonus: { speed: 1, xp: 10 }, text: '+1 speed to your army, +10% experience.', icon: 'boots' },
-  { id: 'banner_relic', name: 'Torn Crusade Banner', slot: 'trinket', rarity: 'rare', bonus: { attack: 1, defense: 1, tactic: 'haste' }, text: 'Teaches the Forced March tactic.', icon: 'banner' },
+  { id: 'banner_relic', name: 'Torn Crusade Banner', slot: 'trinket', rarity: 'rare', bonus: { attack: 1, defense: 1, tactic: 'haste', command: 'march' }, text: 'Teaches Forced March and Quick March.', icon: 'banner' },
   { id: 'crown_helm', name: 'Helm of the Warden-King', slot: 'helm', rarity: 'epic', bonus: { attack: 2, defense: 3 }, text: 'Worn by the last king of Aurelion.', icon: 'helm' },
   { id: 'sunblade', name: 'Sunblade', slot: 'weapon', rarity: 'epic', bonus: { attack: 5, tactic: 'volley' }, text: 'Teaches Arrow Storm. Glows at dawn.', icon: 'sword' },
   { id: 'gilded_plate', name: 'Gilded Plate of Valor', slot: 'armor', rarity: 'epic', bonus: { defense: 5, attack: 1 }, text: 'Heavy, golden, magnificent.', icon: 'armor' },
-  { id: 'reliquary', name: 'Reliquary of Saint Ilse', slot: 'trinket', rarity: 'legendary', bonus: { attack: 3, defense: 3, xp: 25, tactic: 'slow' }, text: 'Teaches Caltrops. +25% experience.', icon: 'relic' },
-  { id: 'dawnbreaker', name: 'Dawnbreaker', slot: 'weapon', rarity: 'legendary', bonus: { attack: 8, speed: 1 }, text: 'The sword that ended the Long Night.', icon: 'sword' },
+  { id: 'reliquary', name: 'Reliquary of Saint Ilse', slot: 'trinket', rarity: 'legendary', bonus: { attack: 3, defense: 3, xp: 25, tactic: 'slow', command: 'terror' }, text: 'Teaches Caltrops and Terror. +25% experience.', icon: 'relic' },
+  { id: 'dawnbreaker', name: 'Dawnbreaker', slot: 'weapon', rarity: 'legendary', bonus: { attack: 8, speed: 1, command: 'fury' }, text: 'Teaches Battle Fury. The sword that ended the Long Night.', icon: 'sword' },
 ].map((i) => [i.id, i as Item]));
 
 export const ITEMS_BY_RARITY = (r: Rarity) => Object.values(ITEMS).filter((i) => i.rarity === r);
@@ -150,10 +216,11 @@ export function rollItem(rand: () => number, minRarity: Rarity = 'common'): Item
 export const xpForLevel = (level: number) => Math.round(100 * (level - 1) * (level + 2) * 0.75);
 export const levelFromXp = (xp: number) => { let l = 1; while (xp >= xpForLevel(l + 1)) l++; return l; };
 
-export interface HeroStats { attack: number; defense: number; speed: number; goldBonus: number; xpBonus: number; tactics: string[] }
+export interface HeroStats { attack: number; defense: number; speed: number; goldBonus: number; xpBonus: number; tactics: string[]; commands: string[] }
 
 export function heroStats(level: number, equipped: Partial<Record<Slot, string>>, extraTactics: string[] = []): HeroStats {
-  const s: HeroStats = { attack: Math.floor(level / 2), defense: Math.floor((level - 1) / 2), speed: 0, goldBonus: 0, xpBonus: 0, tactics: [...STARTING_TACTICS, ...extraTactics] };
+  const s: HeroStats = { attack: Math.floor(level / 2), defense: Math.floor((level - 1) / 2), speed: 0, goldBonus: 0, xpBonus: 0, tactics: [...STARTING_TACTICS, ...extraTactics], commands: [] };
+  const extraCmd: string[] = [];
   for (const id of Object.values(equipped)) {
     const it = id ? ITEMS[id] : null;
     if (!it) continue;
@@ -163,8 +230,10 @@ export function heroStats(level: number, equipped: Partial<Record<Slot, string>>
     s.goldBonus += it.bonus.gold ?? 0;
     s.xpBonus += it.bonus.xp ?? 0;
     if (it.bonus.tactic && !s.tactics.includes(it.bonus.tactic)) s.tactics.push(it.bonus.tactic);
+    if (it.bonus.command) extraCmd.push(it.bonus.command);
   }
   if (level >= 4 && !s.tactics.includes('volley')) s.tactics.push('volley');
   if (level >= 7 && !s.tactics.includes('slow')) s.tactics.push('slow');
+  s.commands = commandsForLevel(level, extraCmd);
   return s;
 }

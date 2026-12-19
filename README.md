@@ -28,7 +28,13 @@ Open a second browser tab to see two kings in the same realm. If the server is d
 
 **Overworld**: WASD to move, Shift to gallop, drag to look, scroll to zoom. **E** attacks a band or lays siege to a castle when you stand at it. **B** opens the backpack, **R** the army and barracks, **C** the chronicle. Enter opens chat.
 
-**Battle**: the stack with the gold ring is acting. Blue hexes are where it can move and red enemies are what it can attack. Hover an enemy to preview the damage and kills. Click to move, attack or shoot. Tactic cards sit at the bottom: you can play one per round, then pick its target. Use Wait, Defend, Auto or Retreat when you need them.
+**Before a battle**: pick one of three blessings (attack, defense, or a random one such as Fleet Boots, Riposte or Unstoppable) and the company that receives it for the whole fight.
+
+**Battle**: the company with the gold ring is acting. Each turn has two steps:
+1. **Command**: pick one of three cards: a buff for one of your companies (Rally, Brace, Bind Wounds, Battle Fury...) or a debuff for an enemy (Weaken, Expose, Smite, Terror...). You must pick one, and the enemy commander does the same.
+2. **Act**: blue hexes are where the company can move and red enemies are what it can attack. Hover an enemy to preview the damage and kills, then click.
+
+Tactic cards (Holy Fire, War Cry, Shield Wall...) are still there on top of this, one per round. Every company is shown as a squad of figures that thins out as soldiers fall, with a plate showing the exact soldier count and the front soldier's health.
 
 ## How it plays
 
@@ -37,7 +43,17 @@ Open a second browser tab to see two kings in the same realm. If the server is d
 - **Tactics (the cards)**: Blessing of Dawn, Shield Wall, War Cry, Holy Fire, Field Surgeon, and more that you learn from levels and items.
 - **Experience**: explore new areas of the map, discover landmarks, open chests and win battles. Each level adds attack and defense to your whole army.
 - **Loot**: coin purses are scattered across the map. Chests are very rare, only five in the realm, and you can spot them by their pillar of light. Bands sometimes drop items, and every castle you conquer guarantees one. Items come in common, rare, epic and legendary.
-- **Levels on the map**: each band and castle shows its strength level, coloured by danger WoW-style: grey, green, yellow, orange, red.
+- **Levels on the map**: each band and castle shows its strength level, coloured by danger WoW-style: grey, green, yellow, orange, red. Bands get stronger the further they are from Dawnhold.
+- **A 320×320 realm with six biomes**, each with its own terrain, plants, wildlife, enemies and a boss marked ☠:
+
+| Biome | Land | Wildlife | Enemies | Boss |
+|---|---|---|---|---|
+| The Heartland | Rolling fields around Dawnhold | Deer, rabbits, crows | Brigands, wolves, boars, deserters | Captain Varn’s Deserters |
+| Darkwood | Dense oak and pine | Deer, boars | Wolves, boars, outlaws, bears | Old Tusk’s Sounder |
+| Greywater Fens | Pools, reeds, dead trees | Toads, herons | Choir pilgrims, fen spiders, hollow archers, bog lurkers | The Bog Mother |
+| The Frostpeaks | Snowy peaks and pines | Goats, snow hares, eagles | Goatherds, frost wolves, bears, ice trolls | Troll King of the Frostpeaks |
+| The Red Barrens | Red mesas, cacti, rock spires | Goats, hares, vultures | Raiders, giant scorpions, lancers | The Scorpion Queen |
+| The Ashlands | Cinders and glowing embers | Ravens | Zealots, ash hounds, oathbreakers, colossi | The Silent Colossus |
 
 ## Lore
 

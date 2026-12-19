@@ -3,7 +3,7 @@ import { heroStats, levelFromXp, MAX_STACKS, ITEMS, type Slot, type Stack } from
 import { STARTING_ARMY, STARTING_GOLD } from '../../shared/world';
 
 export interface Progress {
-  version: 1;
+  version: 2;
   name: string;
   color: number;
   xp: number;
@@ -24,9 +24,14 @@ const KEY = (name: string) => `kcg-save-${name.toLowerCase()}`;
 export function load(name: string, color: number): Progress {
   try {
     const raw = localStorage.getItem(KEY(name));
-    if (raw) { const p = JSON.parse(raw) as Progress; if (p.version === 1) return { ...p, color }; }
+    if (raw) {
+      const p = JSON.parse(raw) as Omit<Progress, 'version'> & { version: number };
+      if (p.version === 2) return { ...(p as Progress), color };
+      // the realm doubled in size: keep the king, forget old map positions
+      if (p.version === 1) return { ...(p as Progress), version: 2, color, pos: undefined, looted: [], regions: [], bands: [] };
+    }
   } catch { /* fresh start */ }
-  return { version: 1, name, color, xp: 0, gold: STARTING_GOLD, army: STARTING_ARMY.map((s) => ({ ...s })), backpack: ['rusty_sword'], equipped: {}, bands: [], looted: [], landmarks: [], regions: [], conquered: [] };
+  return { version: 2, name, color, xp: 0, gold: STARTING_GOLD, army: STARTING_ARMY.map((s) => ({ ...s })), backpack: ['rusty_sword'], equipped: {}, bands: [], looted: [], landmarks: [], regions: [], conquered: [] };
 }
 
 export function save(p: Progress) { try { localStorage.setItem(KEY(p.name), JSON.stringify(p)); } catch { /* storage off */ } }

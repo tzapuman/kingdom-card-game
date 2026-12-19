@@ -1,14 +1,14 @@
 // The overworld: terrain, castles, roaming bands, treasure, landmarks, your king and his army.
 import * as THREE from 'three';
 import {
-  KINGDOMS, BANDS, LANDMARKS, TREASURES, HOME, WORLD_SIZE, WATER_LEVEL, heightAt, biomeAt, kingdomLevel, bandLevel, regionId,
-  type KingdomDef, type BandDef, type Landmark, type Treasure,
+  KINGDOMS, BANDS, LANDMARKS, TREASURES, WILDLIFE, BIOMES, HOME, WORLD_SIZE, WATER_LEVEL, heightAt, biomeAt, biomeDef, kingdomLevel, bandLevel, regionId,
+  type KingdomDef, type BandDef, type Landmark, type Treasure, type BiomeId,
 } from '../../../shared/world';
 import { UNITS, powerLevel, type Stack } from '../../../shared/units';
 import type { PlayerState } from '../../../shared/protocol';
-import { terrainMesh, waterMesh, forest, roadDist } from './terrain';
+import { terrainMesh, waterMesh, vegetation, roadDist, groundColor } from './terrain';
 import { buildCastle, buildLandmark, buildTreasure, campfire, type Collider } from './structures';
-import { makeKing, makeUnit, type Figure } from '../figures';
+import { makeKing, makeUnit, makeBird, type Figure } from '../figures';
 import { makeLabel, setLabel } from '../label';
 import type { Progress } from '../state';
 
@@ -22,6 +22,7 @@ export interface WorldCallbacks {
   onTreasure(t: Treasure): void;
   onLandmark(l: Landmark): void;
   onRegion(id: string): void;
+  onBiome(id: BiomeId): void;
   onEncounter(t: Target): void;
   onMove(p: { x: number; y: number; z: number; ry: number; moving: boolean }): void;
 }
@@ -35,6 +36,8 @@ export function levelColor(enemy: number, mine: number): string {
 interface CastleView { def: KingdomDef | null; gate: THREE.Vector3; roofs: THREE.Mesh[]; flags: THREE.Mesh[]; ruler?: Figure; label: THREE.Sprite }
 interface BandView { def: BandDef; group: THREE.Group; figs: Figure[]; label: THREE.Sprite; home: THREE.Vector3 }
 interface Follower { fig: Figure; label: THREE.Sprite; unit: string; last: THREE.Vector3 }
+interface Critter { fig: Figure; home: THREE.Vector3; target: THREE.Vector3; wait: number; speed: number }
+interface Bird { fig: Figure; center: THREE.Vector3; r: number; h: number; phase: number; speed: number }
 
 export class WorldScene {
   scene = new THREE.Scene();
@@ -65,11 +68,15 @@ export class WorldScene {
   private regionTimer = 0;
   private minimapBase: HTMLCanvasElement;
   private myLevel = 1;
+  private critters: Critter[] = [];
+  private birds: Bird[] = [];
+  private biome: BiomeId | null = null;
+  private fogColor = new THREE.Color(0xb8d8f0);
 
   constructor(private cb: WorldCallbacks, private prog: Progress) {
     const s = this.scene;
     s.background = new THREE.Color(0x9cc8f0);
-    s.fog = new THREE.Fog(0xb8d8f0, 70, 210);
+    s.fog = new THREE.Fog(0xb8d8f0, 80, 260);
     s.add(new THREE.HemisphereLight(0xd8ecff, 0x6a5a3a, 1.25));
     this.sun.position.set(40, 80, 20);
     this.sun.castShadow = true;
@@ -81,7 +88,7 @@ export class WorldScene {
 
     s.add(terrainMesh());
     this.water = waterMesh();
-    s.add(this.water, forest());
+    s.add(this.water, vegetation());
     this.makeSky();
 
     // castles
@@ -123,8 +130,23 @@ export class WorldScene {
 
     for (const b of BANDS) if (!prog.bands.includes(b.id)) this.spawnBand(b);
 
+    // harmless wildlife wanders near where it lives; birds circle overhead
+    for (const w of WILDLIFE) {
+      const look = { deer: { body: 0xa8724a, trim: 0x6a4428 }, rabbit: { body: biomeAt(w.x, w.z) === 'frost' ? 0xf0f0f4 : 0xb8a080, trim: 0x8a7050 }, goat: { body: 0xe0d8c8, trim: 0x8a7a6a }, boar: { body: 0x5a4030, trim: 0x3a2818 }, toad: { body: 0x6a8a3a, trim: 0xc8b85a } }[w.kind as 'deer'] ?? { body: 0x888888, trim: 0x444444 };
+      const fig = makeUnit({ ...look, helmet: 'none', weapon: 'none', beast: w.kind as 'deer', scale: w.kind === 'toad' ? 0.35 : w.kind === 'boar' ? 0.8 : 1 });
+      const home = new THREE.Vector3(w.x, heightAt(w.x, w.z), w.z);
+      fig.root.position.copy(home);
+      s.add(fig.root);
+      this.critters.push({ fig, home, target: home.clone(), wait: Math.random() * 3, speed: w.kind === 'rabbit' ? 3.5 : w.kind === 'toad' ? 1 : 2.2 });
+    }
+    for (const b of BIOMES) for (let i = 0; i < 5; i++) {
+      const fig = makeBird(b.birds as 'crow');
+      s.add(fig.root);
+      this.birds.push({ fig, center: new THREE.Vector3(b.x + (i - 2) * 22, 0, b.z + ((i * 37) % 40) - 20), r: 8 + i * 3, h: 16 + i * 2, phase: i * 1.3, speed: 0.25 + (i % 3) * 0.08 });
+    }
+
     this.player = makeKing(prog.color);
-    const start = prog.pos ?? { x: HOME.x, z: HOME.z + 14 };
+    const start = prog.pos ?? { x: HOME.x, z: HOME.z + 16 };
     this.pos = new THREE.Vector3(start.x, heightAt(start.x, start.z), start.z);
     this.player.root.position.copy(this.pos);
     s.add(this.player.root);
@@ -166,8 +188,18 @@ export class WorldScene {
       g.add(f.root);
       figs.push(f);
     }
-    const label = makeLabel(`${b.name}`, { height: 0.48 });
-    label.position.set(b.x, y + 3.4, b.z);
+    if (b.boss) {
+      // bosses camp under a black banner
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 4), new THREE.MeshStandardMaterial({ color: 0x3a2a1a }));
+      pole.position.set(-2.6, 2, -1.5);
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1), new THREE.MeshStandardMaterial({ color: 0x1a1218, side: THREE.DoubleSide }));
+      flag.position.set(0.7, 1.4, 0);
+      pole.add(flag);
+      g.add(pole);
+      figs.forEach((f) => f.root.scale.multiplyScalar(1.25));
+    }
+    const label = makeLabel(`${b.name}`, { height: b.boss ? 0.6 : 0.48 });
+    label.position.set(b.x, y + (b.boss ? 4.2 : 3.4), b.z);
     this.scene.add(g, label);
     this.bands.set(b.id, { def: b, group: g, figs, label, home: g.position.clone() });
   }
@@ -213,7 +245,7 @@ export class WorldScene {
   /** Enemy labels show their level, coloured by how they compare with your army. */
   refreshLevels() {
     const my = this.myLevel;
-    for (const b of this.bands.values()) { const l = bandLevel(b.def); setLabel(b.label, `${b.def.name} \u00b7 Lv ${l}`, { color: levelColor(l, my) }); }
+    for (const b of this.bands.values()) { const l = bandLevel(b.def); setLabel(b.label, `${b.def.boss ? '\u2620 ' : ''}${b.def.name} \u00b7 Lv ${l}`, { color: levelColor(l, my) }); }
     for (const c of this.castles) if (c.def) {
       const owner = this.owners[c.def.id];
       if (owner) setLabel(c.label, `${c.def.name} \u00b7 ${owner === this.prog.name ? 'yours' : owner}`, { color: owner === this.prog.name ? '#ffe08a' : '#d8d0c0' });
@@ -299,7 +331,7 @@ export class WorldScene {
       const dx = (fx * cos + fz * sin) / len, dz = (-fx * sin + fz * cos) / len;
       const wading = heightAt(p.x, p.z) < WATER_LEVEL;
       const onRoad = roadDist(p.x, p.z) < 2;
-      const speed = (k.has('shift') ? 11 : 6.5) * (wading ? 0.5 : 1) * (onRoad ? 1.15 : 1);
+      const speed = (k.has('shift') ? 15 : 8) * (wading ? 0.5 : 1) * (onRoad ? 1.15 : 1);
       this.facing = Math.atan2(dx, dz);
       const nx = p.x + dx * speed * dt, nz = p.z + dz * speed * dt;
       if (!this.blocked(nx, p.z, p.x, p.z)) p.x = nx;
@@ -348,6 +380,37 @@ export class WorldScene {
 
     this.sun.position.set(p.x + 35, p.y + 70, p.z + 25);
     this.sun.target.position.copy(p);
+    // the air takes on the colour of the land you're in
+    const bio = biomeAt(p.x, p.z);
+    this.fogColor.lerp(new THREE.Color(biomeDef(bio).fog), Math.min(1, dt * 0.8));
+    (this.scene.fog as THREE.Fog).color.copy(this.fogColor);
+    (this.scene.background as THREE.Color).copy(this.fogColor).lerp(new THREE.Color(0x8ab8e8), 0.45);
+    if (bio !== this.biome) { const first = this.biome === null; this.biome = bio; if (!first || this.active) this.cb.onBiome(bio); }
+    for (const c of this.critters) {
+      const cp2 = c.fig.root.position;
+      if (cp2.distanceTo(p) > 90) continue; // only animate what's nearby
+      const flee = cp2.distanceTo(p) < 6;
+      if (flee) c.target.copy(cp2).add(cp2.clone().sub(p).setY(0).normalize().multiplyScalar(6));
+      const d = Math.hypot(c.target.x - cp2.x, c.target.z - cp2.z);
+      if (d < 0.3) {
+        c.wait -= dt;
+        c.fig.animate(this.t, false);
+        if (c.wait <= 0) { c.wait = 2 + Math.random() * 5; c.target.set(c.home.x + (Math.random() - 0.5) * 16, 0, c.home.z + (Math.random() - 0.5) * 16); }
+      } else {
+        const sp = c.speed * (flee ? 2.2 : 1) * dt;
+        const nx = cp2.x + ((c.target.x - cp2.x) / d) * sp, nz = cp2.z + ((c.target.z - cp2.z) / d) * sp;
+        if (heightAt(nx, nz) > WATER_LEVEL - 0.2) { cp2.x = nx; cp2.z = nz; } else c.target.copy(cp2);
+        c.fig.root.rotation.y = Math.atan2(c.target.x - cp2.x, c.target.z - cp2.z);
+        c.fig.animate(this.t, true);
+      }
+      cp2.y = heightAt(cp2.x, cp2.z);
+    }
+    for (const b of this.birds) {
+      const a = this.t * b.speed + b.phase;
+      b.fig.root.position.set(b.center.x + Math.cos(a) * b.r, heightAt(b.center.x, b.center.z) + b.h + Math.sin(a * 2) * 1.5, b.center.z + Math.sin(a) * b.r);
+      b.fig.root.rotation.y = -a;
+      b.fig.animate(this.t + b.phase, true);
+    }
     const wt = (this.water.material as THREE.MeshStandardMaterial).map!;
     wt.offset.set(this.t * 0.004, this.t * 0.002);
     for (const c of this.scene.children) if (c.userData.cloud) { c.position.x += dt * 1.5; if (c.position.x > WORLD_SIZE + 60) c.position.x = -60; }
@@ -413,16 +476,17 @@ export class WorldScene {
   // ---------- minimap ----------
 
   private drawMinimapBase(): HTMLCanvasElement {
+    const S = WORLD_SIZE / 2;
     const cv = document.createElement('canvas');
-    cv.width = cv.height = WORLD_SIZE;
+    cv.width = cv.height = S;
     const g = cv.getContext('2d')!;
-    const img = g.createImageData(WORLD_SIZE, WORLD_SIZE);
-    for (let z = 0; z < WORLD_SIZE; z++) for (let x = 0; x < WORLD_SIZE; x++) {
-      const h = heightAt(x, z), b = biomeAt(x, z, h);
-      let c = h < WATER_LEVEL ? [52, 110, 170] : b === 'sand' ? [220, 200, 144] : b === 'snow' ? [240, 244, 248] : b === 'rock' ? [138, 132, 120] : b === 'forest' ? [63, 122, 50] : [106, 168, 62];
-      if (h >= WATER_LEVEL && roadDist(x, z) < 1.6) c = [168, 138, 92];
-      const k = 0.85 + Math.min(h, 14) * 0.015;
-      img.data.set([c[0] * k, c[1] * k, c[2] * k, 255], (z * WORLD_SIZE + x) * 4);
+    const img = g.createImageData(S, S);
+    const c = new THREE.Color();
+    for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+      const wx = x * 2, wz = z * 2, h = heightAt(wx, wz);
+      if (h < WATER_LEVEL) c.setRGB(0.2, 0.43, 0.67); else groundColor(wx, wz, h, c);
+      const k = 0.85 + Math.min(h, 16) * 0.012;
+      img.data.set([c.r * 255 * k, c.g * 255 * k, c.b * 255 * k, 255], (z * S + x) * 4);
     }
     g.putImageData(img, 0, 0);
     return cv;

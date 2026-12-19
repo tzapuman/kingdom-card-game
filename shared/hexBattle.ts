@@ -2,9 +2,10 @@
 //
 // Each side is an army of stacks (a unit type + a count). Every round, stacks act in order of
 // speed: move, strike in melee (the target strikes back once per round), shoot, wait or defend.
-// Once per round each commander may also play one tactic card.
+// Before every activation the commander must pick one of three command cards (a buff on an
+// ally or a debuff on an enemy). Once per round the commander may also play a tactic card.
 
-import { UNITS, TACTICS, type Stack, type UnitType } from './units';
+import { UNITS, TACTICS, COMMANDS, boonPower, type Stack, type UnitType } from './units';
 
 export const COLS = 13;
 export const ROWS = 9;
@@ -12,7 +13,7 @@ export const ROWS = 9;
 export type Side = 0 | 1;
 export interface Hex { x: number; y: number }
 
-export interface Effects { atk: number; def: number; spd: number; spdMul: number; bless: boolean; curse: boolean; until: number }
+export interface Effects { atk: number; def: number; spd: number; spdMul: number; bless: boolean; curse: boolean; dmgMul: number; noRet: boolean; extraRet: number; fear: boolean; until: number; label?: string }
 
 export interface BStack {
   id: number;
@@ -24,16 +25,16 @@ export interface BStack {
   x: number;
   y: number;
   shots: number;
-  retaliated: boolean;
+  retLeft: number;      // counter-attacks left this round
   defending: boolean;
   waited: boolean;
   fx: Effects[];
 }
 
-export interface Commander { name: string; attack: number; defense: number; speed: number; level: number; hand: string[]; played: boolean }
+export interface Commander { name: string; attack: number; defense: number; speed: number; level: number; hand: string[]; played: boolean; commands: string[] }
 
 export interface BattleEvent {
-  kind: 'move' | 'melee' | 'retaliate' | 'shoot' | 'damage' | 'death' | 'tactic' | 'heal' | 'round' | 'wait' | 'defend' | 'end';
+  kind: 'command' | 'move' | 'melee' | 'retaliate' | 'shoot' | 'damage' | 'death' | 'tactic' | 'heal' | 'round' | 'wait' | 'defend' | 'end';
   stack?: number;
   target?: number;
   path?: Hex[];
@@ -49,12 +50,15 @@ export interface BattleState {
   round: number;
   queue: number[];      // stack ids still to act this round, in order
   active: number | null;
+  offer: string[];      // command cards offered to the active stack's commander
+  commanded: boolean;   // has the active stack's command been chosen?
   winner: Side | null;
   seed: number;
   log: string[];
 }
 
 export type Action =
+  | { type: 'command'; card: string; target: number }
   | { type: 'move'; to: Hex }
   | { type: 'melee'; target: number; from: Hex }
   | { type: 'shoot'; target: number }
@@ -89,11 +93,22 @@ export const stackAt = (st: BattleState, h: Hex) => st.stacks.find((s) => s.coun
 export const getStack = (st: BattleState, id: number) => st.stacks.find((s) => s.id === id)!;
 const isObstacle = (st: BattleState, h: Hex) => st.obstacles.some((o) => o.x === h.x && o.y === h.y);
 
-function fxSum(s: BStack) {
-  const r = { atk: 0, def: 0, spd: 0, spdMul: 1, bless: false, curse: false };
-  for (const f of s.fx) { r.atk += f.atk; r.def += f.def; r.spd += f.spd; r.spdMul *= f.spdMul; r.bless ||= f.bless; r.curse ||= f.curse; }
+export function fxSum(s: BStack) {
+  const r = { atk: 0, def: 0, spd: 0, spdMul: 1, bless: false, curse: false, dmgMul: 1, noRet: false, extraRet: 0, fear: false };
+  for (const f of s.fx) {
+    r.atk += f.atk; r.def += f.def; r.spd += f.spd; r.spdMul *= f.spdMul; r.bless ||= f.bless; r.curse ||= f.curse;
+    r.dmgMul *= f.dmgMul; r.noRet ||= f.noRet; r.extraRet += f.extraRet; r.fear ||= f.fear;
+  }
   return r;
 }
+
+const FX0: Omit<Effects, 'until'> = { atk: 0, def: 0, spd: 0, spdMul: 1, bless: false, curse: false, dmgMul: 1, noRet: false, extraRet: 0, fear: false };
+const mkfx = (o: Partial<Effects>, until: number): Effects => ({ ...FX0, until, ...o });
+
+/** Can this stack strike back right now? */
+export const canRetaliate = (s: BStack) => s.retLeft > 0 && !fxSum(s).fear;
+/** Do this stack's attacks go unanswered? */
+export const unanswered = (s: BStack) => !!unitOf(s).noRetaliation || fxSum(s).noRet;
 
 export function speedOf(st: BattleState, s: BStack) {
   const f = fxSum(s);
@@ -102,14 +117,14 @@ export function speedOf(st: BattleState, s: BStack) {
 
 // ---------- setup ----------
 
-export interface ArmySetup { name: string; attack: number; defense: number; speed?: number; level: number; army: Stack[]; tactics: string[] }
+export interface ArmySetup { name: string; attack: number; defense: number; speed?: number; level: number; army: Stack[]; tactics: string[]; commands?: string[]; boon?: { stack: number; id: string } }
 
 export function createBattle(a: ArmySetup, b: ArmySetup, seed = Date.now()): BattleState {
   const st: BattleState = {
-    stacks: [], obstacles: [], round: 0, queue: [], active: null, winner: null, seed: seed | 0, log: [],
+    stacks: [], obstacles: [], round: 0, queue: [], active: null, offer: [], commanded: true, winner: null, seed: seed | 0, log: [],
     cmd: [
-      { name: a.name, attack: a.attack, defense: a.defense, speed: a.speed ?? 0, level: a.level, hand: [], played: false },
-      { name: b.name, attack: b.attack, defense: b.defense, speed: b.speed ?? 0, level: b.level, hand: [], played: false },
+      { name: a.name, attack: a.attack, defense: a.defense, speed: a.speed ?? 0, level: a.level, hand: [], played: false, commands: (a.commands ?? []).filter((c) => COMMANDS[c]) },
+      { name: b.name, attack: b.attack, defense: b.defense, speed: b.speed ?? 0, level: b.level, hand: [], played: false, commands: (b.commands ?? []).filter((c) => COMMANDS[c]) },
     ],
   };
   let id = 1;
@@ -121,9 +136,15 @@ export function createBattle(a: ArmySetup, b: ArmySetup, seed = Date.now()): Bat
       const u = UNITS[s.unit];
       st.stacks.push({
         id: id++, side: si as Side, unit: s.unit, count: s.count, startCount: s.count, hpLeft: u.hp,
-        x: si === 0 ? 0 : COLS - 1, y: rowsFor[i], shots: u.shots ?? 0, retaliated: false, defending: false, waited: false, fx: [],
+        x: si === 0 ? 0 : COLS - 1, y: rowsFor[i], shots: u.shots ?? 0, retLeft: 1, defending: false, waited: false, fx: [],
       });
     });
+  });
+  // the commander's blessing on one company, for the whole battle
+  ([a, b] as ArmySetup[]).forEach((side, si) => {
+    if (!side.boon) return;
+    const st0 = st.stacks.filter((x) => x.side === si)[side.boon.stack];
+    if (st0) applyBoon(st0, side.boon.id, side.level);
   });
   // a few rocks and stumps in the middle of the field
   const n = 3 + Math.floor(rand(st) * 4);
@@ -141,12 +162,26 @@ export function createBattle(a: ArmySetup, b: ArmySetup, seed = Date.now()): Bat
   return st;
 }
 
+export function applyBoon(s: BStack, id: string, level: number) {
+  const n = boonPower(level), forever = 1e9;
+  const label = id;
+  switch (id) {
+    case 'might': s.fx.push(mkfx({ atk: n, label }, forever)); break;
+    case 'ward': s.fx.push(mkfx({ def: n, label }, forever)); break;
+    case 'swift': s.fx.push(mkfx({ spd: 2, label }, forever)); break;
+    case 'wrath': s.fx.push(mkfx({ dmgMul: 1.2, label }, forever)); break;
+    case 'riposte': s.fx.push(mkfx({ extraRet: 1, label }, forever)); break;
+    case 'unstoppable': s.fx.push(mkfx({ noRet: true, label }, forever)); break;
+    case 'quiver': s.shots *= 2; s.fx.push(mkfx({ label }, forever)); break;
+  }
+}
+
 function newRound(st: BattleState) {
   st.round++;
   for (const s of st.stacks) {
-    s.retaliated = false;
     s.defending = false;
     s.fx = s.fx.filter((f) => f.until >= st.round);
+    s.retLeft = 1 + fxSum(s).extraRet;
   }
   st.cmd[0].played = st.cmd[1].played = false;
   st.queue = alive(st)
@@ -160,6 +195,25 @@ function nextActive(st: BattleState) {
   while (st.queue.length && getStack(st, st.queue[0]).count <= 0) st.queue.shift();
   if (!st.queue.length) { if (st.winner === null) newRound(st); return; }
   st.active = st.queue[0];
+  offerCommands(st);
+}
+
+/** Deal three command cards to the commander of the stack about to act. */
+function offerCommands(st: BattleState) {
+  const side = getStack(st, st.active!).side;
+  const pool = [...st.cmd[side].commands];
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rand(st) * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  const buff = pool.find((c) => COMMANDS[c].kind === 'buff'), debuff = pool.find((c) => COMMANDS[c].kind === 'debuff');
+  const pick = [buff, debuff, ...pool].filter((c, i, a): c is string => !!c && a.indexOf(c) === i).slice(0, 3);
+  st.offer = pick;
+  st.commanded = pick.length === 0;
+}
+
+export function commandTargets(st: BattleState, card: string): number[] {
+  const c = COMMANDS[card];
+  if (!c || st.active === null) return [];
+  const side = getStack(st, st.active).side;
+  return alive(st).filter((s) => (c.kind === 'buff') === (s.side === side)).map((s) => s.id);
 }
 
 // ---------- movement ----------
@@ -219,7 +273,7 @@ export function damageRoll(st: BattleState, a: BStack, d: BStack, ranged: boolea
   const lo = u.dmg[0], hi = u.dmg[1];
   let per = f.bless ? hi : f.curse ? lo : roll ? lo + rand(st) * (hi - lo + 1) - 0.5 : (lo + hi) / 2;
   per = Math.max(lo, Math.min(hi, per));
-  let base = per * a.count;
+  let base = per * a.count * f.dmgMul;
   const diff = attackPower(st, a) - defensePower(st, d);
   const mult = diff >= 0 ? Math.min(4, 1 + 0.05 * diff) : Math.max(0.3, 1 + 0.025 * diff);
   base *= mult;
@@ -264,7 +318,7 @@ export function canPlayTactic(st: BattleState, side: Side, card: string) {
 function playTactic(st: BattleState, side: Side, card: string, targetId: number | undefined, ev: BattleEvent[]) {
   const c = st.cmd[side], lvl = c.level;
   const tgt = targetId !== undefined ? getStack(st, targetId) : undefined;
-  const fx = (o: Partial<Effects>, rounds = 0): Effects => ({ atk: 0, def: 0, spd: 0, spdMul: 1, bless: false, curse: false, until: st.round + rounds, ...o });
+  const fx = (o: Partial<Effects>, rounds = 0): Effects => mkfx({ label: card, ...o }, st.round + rounds);
   c.played = true;
   c.hand = c.hand.filter((h) => h !== card);
   ev.push({ kind: 'tactic', stack: tgt?.id, text: `${c.name} plays ${TACTICS[card].name}${tgt ? ` on ${unitOf(tgt).name}` : ''}.` });
@@ -289,11 +343,47 @@ function playTactic(st: BattleState, side: Side, card: string, targetId: number 
   }
 }
 
+// ---------- commands ----------
+
+function applyCommand(st: BattleState, card: string, t: BStack, ev: BattleEvent[]) {
+  const side = getStack(st, st.active!).side;
+  const lvl = st.cmd[side].level, r = st.round, label = card;
+  const c = COMMANDS[card];
+  ev.push({ kind: 'command', stack: st.active!, target: t.id, text: `${st.cmd[side].name}: ${c.name} on ${unitOf(t).name}.` });
+  // the same command on the same company refreshes rather than stacks
+  t.fx = t.fx.filter((f) => f.label !== card);
+  switch (card) {
+    case 'rally': t.fx.push(mkfx({ atk: 3, label }, r)); break;
+    case 'brace': t.fx.push(mkfx({ def: 3, label }, r)); break;
+    case 'weaken': t.fx.push(mkfx({ atk: -3, label }, r)); break;
+    case 'expose': t.fx.push(mkfx({ def: -3, label }, r)); break;
+    case 'march': t.fx.push(mkfx({ spd: 2, label }, r)); break;
+    case 'hobble': t.fx.push(mkfx({ spd: -2, label }, r)); break;
+    case 'bless': t.fx.push(mkfx({ bless: true, label }, r)); break;
+    case 'hush': t.fx.push(mkfx({ curse: true, label }, r)); break;
+    case 'terror': t.fx.push(mkfx({ fear: true, label }, r)); break;
+    case 'fury': t.fx.push(mkfx({ dmgMul: 1.25, label }, r)); break;
+    case 'smite': hurt(st, t, 6 + 3 * lvl, ev); break;
+    case 'mend': heal(t, 10 + 5 * lvl, ev); break;
+  }
+}
+
+function heal(s: BStack, amount: number, ev: BattleEvent[]) {
+  const hp = unitOf(s).hp;
+  const now = totalHp(s), add = Math.min(s.startCount * hp - now, amount);
+  if (add <= 0) { ev.push({ kind: 'heal', target: s.id, amount: 0, text: `${unitOf(s).name} are already at full strength.` }); return; }
+  const left = now + add;
+  s.count = Math.ceil(left / hp); s.hpLeft = left - (s.count - 1) * hp;
+  ev.push({ kind: 'heal', target: s.id, amount: add, text: `${unitOf(s).name} recover ${add} hp.` });
+}
+
 // ---------- turn flow ----------
 
 export function legal(st: BattleState, a: Action): boolean {
   if (st.winner !== null || st.active === null) return false;
   const s = getStack(st, st.active);
+  if (a.type === 'command') return !st.commanded && st.offer.includes(a.card) && commandTargets(st, a.card).includes(a.target);
+  if (a.type !== 'tactic' && !st.commanded) return false;
   switch (a.type) {
     case 'tactic': {
       if (!canPlayTactic(st, a.side, a.card)) return false;
@@ -316,6 +406,13 @@ export function act(st: BattleState, a: Action): BattleEvent[] {
   if (!legal(st, a)) return [];
   const ev: BattleEvent[] = [];
   const s = getStack(st, st.active!);
+  if (a.type === 'command') {
+    applyCommand(st, a.card, getStack(st, a.target), ev);
+    st.commanded = true;
+    finishCheck(st, ev);
+    st.log.push(...ev.map((e) => e.text));
+    return ev;
+  }
   if (a.type === 'tactic') {
     playTactic(st, a.side, a.card, a.target, ev);
     finishCheck(st, ev);
@@ -338,7 +435,7 @@ export function act(st: BattleState, a: Action): BattleEvent[] {
         ev.push({ kind: 'move', stack: s.id, path, text: `${unitOf(s).name} charge.` });
       }
       strike(st, s, t, 'melee', ev);
-      if (t.count > 0 && !t.retaliated && !unitOf(s).noRetaliation) { t.retaliated = true; strike(st, t, s, 'retaliate', ev); }
+      if (t.count > 0 && canRetaliate(t) && !unanswered(s)) { t.retLeft--; strike(st, t, s, 'retaliate', ev); }
       if (unitOf(s).doubleAttack && s.count > 0 && t.count > 0) strike(st, s, t, 'melee', ev);
       break;
     }
@@ -398,6 +495,48 @@ const stackValue = (s: BStack) => unitOf(s).hp * unitOf(s).tier;
 
 /** Pick an action for whoever is active. Also used for the player's Auto button. */
 export function chooseAction(st: BattleState): Action {
+  if (!st.commanded) return chooseCommand(st);
+  return chooseMove(st);
+}
+
+/** Pick the command card that best supports what this stack is about to do. */
+export function chooseCommand(st: BattleState): Action {
+  const s = getStack(st, st.active!);
+  const side = s.side;
+  const probe = structuredClone(st);
+  probe.commanded = true;
+  const plan = chooseMove(probe, false);
+  const tgt = plan.type === 'melee' || plan.type === 'shoot' ? getStack(st, plan.target) : null;
+  const attacking = !!tgt;
+  const foes = alive(st).filter((o) => o.side !== side), mine = alive(st).filter((o) => o.side === side);
+  const threat = foes.slice().sort((p, q) => damageRoll(st, q, s, false, false) - damageRoll(st, p, s, false, false))[0];
+  let best: { a: Action; v: number } | null = null;
+  const consider = (card: string, target: BStack | undefined, v: number) => {
+    if (!target || target.count <= 0) return;
+    if (!best || v > best.v) best = { a: { type: 'command', card, target: target.id }, v };
+  };
+  for (const card of st.offer) {
+    switch (card) {
+      case 'rally': consider(card, s, attacking ? 6 : 1); break;
+      case 'fury': consider(card, s, attacking ? 7 : 1); break;
+      case 'bless': consider(card, s, attacking ? 6.5 : 1); break;
+      case 'brace': consider(card, s, attacking ? 2 : 5); break;
+      case 'march': consider(card, s, plan.type === 'move' ? 5.5 : 1); break;
+      case 'mend': { const w = mine.slice().sort((p, q) => p.count / p.startCount - q.count / q.startCount)[0]; consider(card, w, w && w.count < w.startCount * 0.8 ? 6.5 : 0.5); break; }
+      case 'expose': consider(card, tgt ?? threat, tgt ? 6 : 2); break;
+      case 'terror': consider(card, tgt ?? threat, tgt && plan.type === 'melee' && canRetaliate(tgt) && !unanswered(s) ? 7 : 1.5); break;
+      case 'weaken': consider(card, threat, 4.5); break;
+      case 'hush': consider(card, threat, 4); break;
+      case 'hobble': { const fast = foes.slice().sort((p, q) => speedOf(st, q) - speedOf(st, p))[0]; consider(card, fast, 3); break; }
+      case 'smite': { const t = foes.slice().sort((p, q) => totalHp(p) - totalHp(q))[0]; consider(card, t, t && totalHp(t) <= 6 + 3 * st.cmd[side].level ? 8 : 3.5); break; }
+    }
+  }
+  if (best) return (best as { a: Action }).a;
+  const card = st.offer[0], tg = commandTargets(st, card)[0];
+  return { type: 'command', card, target: tg };
+}
+
+function chooseMove(st: BattleState, allowTactic = true): Action {
   const s = getStack(st, st.active!);
   const side = s.side;
   const foes = alive(st).filter((o) => o.side !== side);
@@ -405,7 +544,7 @@ export function chooseAction(st: BattleState): Action {
 
   // Commander's tactic, once per round, when it is worth it.
   const c = st.cmd[side];
-  if (!c.played && c.hand.length) {
+  if (allowTactic && !c.played && c.hand.length) {
     const biggest = foes.slice().sort((p, q) => stackValue(q) * q.count - stackValue(p) * p.count)[0];
     const mine = alive(st).filter((o) => o.side === side);
     const strongest = mine.slice().sort((p, q) => damageRoll(st, q, biggest, false, false) - damageRoll(st, p, biggest, false, false))[0];
@@ -431,7 +570,7 @@ export function chooseAction(st: BattleState): Action {
   for (const [tid, froms] of opts) {
     const t = getStack(st, tid);
     const dealt = damageRoll(st, s, t, false, false) * (unitOf(s).doubleAttack ? 2 : 1);
-    const back = t.retaliated || unitOf(s).noRetaliation ? 0 : damageRoll(st, t, s, false, false) * 0.5;
+    const back = !canRetaliate(t) || unanswered(s) ? 0 : damageRoll(st, t, s, false, false) * 0.5;
     const v = killValue(t, dealt) - killValue(s, back);
     // stand on the hex that keeps us furthest from other enemies
     const from = froms.slice().sort((p, q) => foes.filter((f) => hexDist(f, p) <= 1).length - foes.filter((f) => hexDist(f, q) <= 1).length)[0];

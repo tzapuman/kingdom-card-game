@@ -1,7 +1,7 @@
 // HTML panels: dialogs, backpack, army & recruiting, chronicle, toasts.
-import { ITEMS, RARITY_COLOR, RECRUITABLE, TACTICS, UNITS, MAX_STACKS, powerLevel, type Slot, type Stack } from '../../../shared/units';
+import { ITEMS, RARITY_COLOR, RECRUITABLE, TACTICS, COMMANDS, UNITS, MAX_STACKS, powerLevel, type Slot, type Stack } from '../../../shared/units';
 import { KINGDOMS, LANDMARKS, LORE_INTRO } from '../../../shared/world';
-import { itemIcon, tacticIcon, unitPortrait } from '../battle/icons';
+import { itemIcon, tacticIcon, commandIcon, unitPortrait } from '../battle/icons';
 import { equip, unequip, hero, level, addTroops, save, type Progress } from '../state';
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -71,6 +71,8 @@ export function openBackpack(p: Progress, onChange: () => void) {
           <dl><dt>Army attack</dt><dd>+${h.attack}</dd><dt>Army defense</dt><dd>+${h.defense}</dd><dt>Army speed</dt><dd>+${h.speed}</dd><dt>Gold found</dt><dd>+${h.goldBonus}%</dd><dt>Experience</dt><dd>+${h.xpBonus}%</dd><dt>Gold</dt><dd class="gold">${p.gold}</dd></dl>
           <h3>Tactics you know</h3>
           <div class="known">${h.tactics.map((t) => `<img src="${tacticIcon(t)}" alt="${esc(TACTICS[t].name)}" title="${esc(TACTICS[t].name)}: ${esc(TACTICS[t].text)}">`).join('')}</div>
+          <h3>Commands <small>(a buff or debuff before every company acts)</small></h3>
+          <div class="known">${h.commands.map((c) => `<img src="${commandIcon(c)}" alt="${esc(COMMANDS[c].name)}" title="${esc(COMMANDS[c].name)}: ${esc(COMMANDS[c].text)}">`).join('')}</div>
         </section>
       </div>
       <h3>Carried <small>(click to equip)</small></h3>
